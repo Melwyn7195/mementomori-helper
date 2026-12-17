@@ -1,0 +1,299 @@
+using System.Collections.Concurrent;
+using System.Diagnostics;
+using MementoMori.Api.Infrastructure;
+using MementoMori.Api.Services;
+using MementoMori.Ortega.Share.Data.ApiInterface.Auth;
+using MementoMori.Ortega.Share.Master.Data;
+using Microsoft.Extensions.DependencyInjection;
+using Newtonsoft.Json;
+using Newtonsoft.Json.Linq;
+
+namespace MementoMori.Api.Reroll;
+
+[RegisterSingleton]
+[AutoConstructor]
+public partial class RerollRunner
+{
+    private readonly IServiceProvider _serviceProvider;
+    private readonly IHttpClientFactory _httpClientFactory;
+    private readonly VersionService _versionService;
+    private readonly ILoggerFactory _loggerFactory;
+    private readonly ILogger<RerollRunner> _logger;
+
+    private readonly SemaphoreSlim _outputLock = new(1, 1);
+
+    public async Task<int> RunAsync(RerollOptions options, CancellationToken cancellationToken)
+    {
+        if (options.WasDelayClamped)
+        {
+            _logger.LogWarning("--delay-ms {Requested}ms is below minimum {Min}ms; clamped to {Min}ms.",
+                options.RequestedDelayMs, RerollOptions.MinimumAllowedDelayMs, options.DelayMs);
+        }
+
+        if (CharacterTable.Count() == 0 || QuestTable.Count() == 0 || TimeServerTable.Count() == 0)
+        {
+            _logger.LogError("Master data tables are not loaded. Cannot start reroller.");
+            return 1;
+        }
+
+        var enTexts = RerollOptions.LoadEnglishTextMap();
+        var targetRule = RerollOptions.ParseTargetRule(options.TargetSpec, enTexts);
+        var nearMissRule = string.IsNullOrWhiteSpace(options.NearMissSpec)
+            ? null
+            : RerollOptions.ParseTargetRule(options.NearMissSpec, enTexts);
+
+        var timeServerId = options.WorldId / 1000;
+        var timeServer = TimeServerTable.GetById(timeServerId);
+        if (timeServer == null)
+        {
+            _logger.LogError("Unknown world {WorldId}: TimeServerId {TimeServerId} not found in TimeServerTable.", options.WorldId, timeServerId);
+            return 1;
+        }
+
+        var authToken = await FetchAuthTokenAsync(cancellationToken);
+        if (authToken == 0)
+        {
+            _logger.LogError("Failed to fetch AuthToken from AuthTokenData.json.");
+            return 1;
+        }
+
+        _logger.LogInformation("=== MementoMori Headless Reroller ===");
+        _logger.LogInformation("WorldId={WorldId} (TimeServer={TimeServerName}, Countries=[{Countries}]), AppVersion={AppVersion}",
+            options.WorldId, timeServer.Name, string.Join(",", timeServer.CountryCodeList ?? Array.Empty<string>()), _versionService.AppVersion);
+        _logger.LogInformation("DelayMs={DelayMs}ms (+0..{JitterMs}ms jitter), MaxAttempts={MaxAttempts}, Concurrency={Concurrency}, TestLink={TestLink}, Output={Output}",
+            options.DelayMs, options.JitterMs, options.MaxAttempts == 0 ? "Unlimited" : options.MaxAttempts.ToString(), options.Concurrency, options.TestLink, options.OutputPath ?? "(none)");
+        _logger.LogInformation("Target rule: {TargetRule}", targetRule.Describe());
+        if (nearMissRule != null)
+            _logger.LogInformation("Near-miss rule: {NearMissRule}", nearMissRule.Describe());
+
+        var totalSw = Stopwatch.StartNew();
+        using var stopOnHitCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        var results = new ConcurrentBag<RerollAttemptResult>();
+        var nextAttempt = 0;
+
+        var workers = Enumerable.Range(0, options.Concurrency).Select(workerIdx => Task.Run(async () =>
+        {
+            if (workerIdx > 0)
+            {
+                await Task.Delay(workerIdx * 500, stopOnHitCts.Token);
+            }
+
+            while (!stopOnHitCts.Token.IsCancellationRequested)
+            {
+                var attempt = Interlocked.Increment(ref nextAttempt);
+                if (options.MaxAttempts > 0 && attempt > options.MaxAttempts)
+                {
+                    break;
+                }
+
+                await using var scope = _serviceProvider.CreateAsyncScope();
+                var nm = scope.ServiceProvider.GetRequiredService<NetworkManager>();
+                var session = new RerollSession(
+                    nm,
+                    _versionService,
+                    _loggerFactory.CreateLogger<RerollSession>(),
+                    enTexts);
+
+                var queryRates = attempt == 1;
+                var result = await session.RunAsync(attempt, authToken, options, targetRule, nearMissRule, queryRates, stopOnHitCts.Token);
+                results.Add(result);
+
+                if (result.Linked && !string.IsNullOrEmpty(result.LinkPassword))
+                {
+                    if (!result.LinkVerified)
+                    {
+                        var comebackVerified = await VerifyComebackReadOnlyAsync(result.UserId, result.LinkPassword, authToken, options.DelayMs);
+                        if (comebackVerified)
+                        {
+                            result = new RerollAttemptResult
+                            {
+                                AttemptNumber = result.AttemptNumber,
+                                Success = result.Success,
+                                Error = result.Error,
+                                MatchType = result.MatchType,
+                                WorldId = result.WorldId,
+                                UserId = result.UserId,
+                                PlayerId = result.PlayerId,
+                                ClientKey = result.ClientKey,
+                                LinkPassword = result.LinkPassword,
+                                Linked = result.Linked,
+                                LinkVerified = true,
+                                Elapsed = result.Elapsed,
+                                HttpRequestCount = result.HttpRequestCount,
+                                TutorialGachaPulls = result.TutorialGachaPulls,
+                                PlatinumGachaPulls = result.PlatinumGachaPulls,
+                                CharacterCounts = result.CharacterCounts,
+                                TargetSummaries = result.TargetSummaries,
+                                PulledSrs = result.PulledSrs,
+                                PlatinumRates = result.PlatinumRates
+                            };
+                        }
+                    }
+
+                    if (!string.IsNullOrWhiteSpace(options.OutputPath))
+                    {
+                        await AppendOutputJsonLineAsync(options.OutputPath, result);
+                    }
+                }
+
+                if (result.MatchType == RerollMatchType.Target)
+                {
+                    _logger.LogInformation("TARGET HIT on attempt #{Attempt}! Stopping remaining workers.", attempt);
+                    stopOnHitCts.Cancel();
+                    break;
+                }
+            }
+        }, CancellationToken.None)).ToList();
+
+        try
+        {
+            await Task.WhenAll(workers);
+        }
+        catch (OperationCanceledException)
+        {
+            // Expected on Ctrl+C or TargetHit cancellation
+        }
+
+        totalSw.Stop();
+        var ordered = results.OrderBy(r => r.AttemptNumber).ToList();
+        PrintSummary(ordered, totalSw.Elapsed);
+
+        if (ordered.Count == 0) return 1;
+        if (options.MaxAttempts == 1 && ordered.Any(r => !r.Success)) return 1;
+        if (ordered.All(r => !r.Success)) return 1;
+        return 0;
+    }
+
+    private async Task<int> FetchAuthTokenAsync(CancellationToken ct)
+    {
+        var client = _httpClientFactory.CreateClient();
+        var url = $"https://list.moonheart.dev/d/public/mmtm/AddressableLocalAssets/ScriptableObjects/AuthToken/AuthTokenData.json?v={DateTimeOffset.Now.ToUnixTimeSeconds()}";
+        var json = await client.GetStringAsync(url, ct);
+        return JObject.Parse(json)["_authToken"]?.Value<int>() ?? 0;
+    }
+
+    private async Task<bool> VerifyComebackReadOnlyAsync(long userId, string password, int authToken, int delayMs)
+    {
+        try
+        {
+            await using var scope = _serviceProvider.CreateAsyncScope();
+            var nm = scope.ServiceProvider.GetRequiredService<NetworkManager>();
+            nm.ConfigureRequestDelay(delayMs, 0);
+
+            var tempUser = await nm.SendRequest<CreateUserRequest, CreateUserResponse>(new CreateUserRequest
+            {
+                AdverisementId = Guid.NewGuid().ToString("D"),
+                AppVersion = _versionService.AppVersion,
+                CountryCode = "GB",
+                DeviceToken = string.Empty,
+                ModelName = "API",
+                DisplayLanguage = LanguageType.enUS,
+                OSVersion = "Windows 10",
+                SteamTicket = string.Empty,
+                AuthToken = authToken
+            });
+
+            var comebackData = await nm.SendRequest<GetComebackUserDataRequest, GetComebackUserDataResponse>(new GetComebackUserDataRequest
+            {
+                FromUserId = tempUser.UserId,
+                Password = password,
+                SnsType = SnsType.OrtegaId,
+                UserId = userId,
+                AuthToken = authToken
+            });
+
+            var verified = !string.IsNullOrEmpty(comebackData.OneTimeToken);
+            _logger.LogInformation("Read-only auth/getComebackUserData verification for UserId={UserId}: Verified={Verified}", userId, verified);
+            return verified;
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Read-only auth/getComebackUserData verification failed for UserId={UserId}", userId);
+            return false;
+        }
+    }
+
+    private async Task AppendOutputJsonLineAsync(string outputPath, RerollAttemptResult result)
+    {
+        var record = new LinkedAccountOutputRecord
+        {
+            TimestampUtc = DateTimeOffset.UtcNow,
+            MatchType = result.MatchType.ToString(),
+            WorldId = result.WorldId,
+            UserId = result.UserId,
+            PlayerId = result.PlayerId,
+            ClientKey = result.ClientKey,
+            LinkPassword = result.LinkPassword ?? string.Empty,
+            LinkVerified = result.LinkVerified,
+            AttemptNumber = result.AttemptNumber,
+            ElapsedSeconds = Math.Round(result.Elapsed.TotalSeconds, 2),
+            HttpRequestCount = result.HttpRequestCount,
+            PlatinumPulls = result.PlatinumGachaPulls,
+            TargetCounts = result.TargetSummaries.ToDictionary(s => s.Name, s => s.TotalCopies),
+            PulledSrs = result.PulledSrs.Select(s => $"{s.Name} x{s.TotalCopies}").ToList()
+        };
+
+        var line = JsonConvert.SerializeObject(record) + Environment.NewLine;
+        var fullPath = Path.GetFullPath(outputPath);
+        var dir = Path.GetDirectoryName(fullPath);
+        if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
+
+        await _outputLock.WaitAsync();
+        try
+        {
+            await File.AppendAllTextAsync(fullPath, line);
+            _logger.LogInformation("Appended linked account to {Path}", fullPath);
+        }
+        finally
+        {
+            _outputLock.Release();
+        }
+    }
+
+    private void PrintSummary(List<RerollAttemptResult> results, TimeSpan totalElapsed)
+    {
+        var succeeded = results.Count(r => r.Success);
+        var failed = results.Count - succeeded;
+        var avgSec = results.Count > 0 ? results.Average(r => r.Elapsed.TotalSeconds) : 0;
+
+        Console.WriteLine();
+        Console.WriteLine("=== Reroll Run Summary ===");
+        Console.WriteLine($"Attempts: {results.Count} (Succeeded: {succeeded}, Failed: {failed})");
+        Console.WriteLine($"Total Wall-Clock Time: {totalElapsed.TotalSeconds:F2}s ({totalElapsed:mm\\:ss\\.ff}), Avg/Attempt: {avgSec:F2}s");
+
+        foreach (var r in results)
+        {
+            var avgSpacingMs = r.HttpRequestCount > 1 ? r.Elapsed.TotalMilliseconds / (r.HttpRequestCount - 1) : 0;
+            Console.WriteLine(
+                $"Attempt #{r.AttemptNumber}: Success={r.Success}, Match={r.MatchType}, Elapsed={r.Elapsed.TotalSeconds:F2}s, " +
+                $"HttpRequests={r.HttpRequestCount} (avg {avgSpacingMs:F0}ms/req), TutorialPulls={r.TutorialGachaPulls}, PlatinumPulls={r.PlatinumGachaPulls}");
+            if (!r.Success)
+            {
+                Console.WriteLine($"  Error: {r.Error}");
+            }
+            if (r.Linked)
+            {
+                Console.WriteLine($"  Linked Account -> Link ID (UserId): {r.UserId} | Link Password: {r.LinkPassword} | PlayerId: {r.PlayerId} | ClientKey: {r.ClientKey} | Verified: {r.LinkVerified}");
+            }
+            if (r.TargetSummaries.Count > 0)
+            {
+                Console.WriteLine($"  Targets: {string.Join(", ", r.TargetSummaries.Select(t => $"{t.Name}={t.TotalCopies}"))}");
+            }
+            if (r.PulledSrs.Count > 0)
+            {
+                Console.WriteLine($"  SRs: {string.Join(", ", r.PulledSrs.Select(s => $"{s.Name} x{s.TotalCopies}"))}");
+            }
+        }
+
+        var rateInfo = results.Select(r => r.PlatinumRates).FirstOrDefault(p => p != null);
+        if (rateInfo != null)
+        {
+            Console.WriteLine($"Platinum Gacha Rates ({rateInfo.BannerName}, Case={rateInfo.GachaCaseId}, Button={rateInfo.ButtonId}):");
+            Console.WriteLine($"  Total Pool Entries: {rateInfo.TotalPoolSize}, SR Characters: {rateInfo.SrCharacterCount}, SR Rate Sum: {rateInfo.SrNormalRateSum:0.######} (Special/10th: {rateInfo.SrSpecialRateSum:0.######})");
+            foreach (var tr in rateInfo.TargetRates)
+            {
+                Console.WriteLine($"  {tr.Name} (id={tr.CharacterId}): Normal={tr.NormalRate:0.######}, Special={tr.SpecialRate:0.######}");
+            }
+        }
+    }
+}

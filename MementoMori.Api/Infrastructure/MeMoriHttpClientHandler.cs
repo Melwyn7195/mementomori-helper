@@ -8,6 +8,11 @@ public class MeMoriHttpClientHandler : HttpClientHandler
 {
     private readonly Dictionary<string, string> _managedHeaders = new();
     private readonly SemaphoreSlim _semaphoreSlim = new(1, 1);
+    private long _lastRequestEndTickMs;
+
+    public int MinRequestDelayMs { get; set; }
+    public int RequestDelayJitterMs { get; set; }
+    public int RequestCount { get; private set; }
 
     public event Action<string>? AccessTokenUpdated;
     public event Action<string>? OrtegaUuidUpdated;
@@ -64,14 +69,28 @@ public class MeMoriHttpClientHandler : HttpClientHandler
         CancellationToken cancellationToken)
     {
         await _semaphoreSlim.WaitAsync(cancellationToken);
+        var sent = false;
         try
         {
+            if (MinRequestDelayMs > 0 && _lastRequestEndTickMs > 0)
+            {
+                var jitter = RequestDelayJitterMs > 0 ? Random.Shared.Next(0, RequestDelayJitterMs + 1) : 0;
+                var requiredDelayMs = MinRequestDelayMs + jitter;
+                var elapsedMs = Environment.TickCount64 - _lastRequestEndTickMs;
+                if (elapsedMs < requiredDelayMs)
+                {
+                    await Task.Delay((int) (requiredDelayMs - elapsedMs), cancellationToken);
+                }
+            }
+
             // 添加自定义 Headers
             foreach (var pair in _managedHeaders)
             {
                 request.Headers.TryAddWithoutValidation(pair.Key, pair.Value);
             }
 
+            sent = true;
+            RequestCount++;
             var response = await base.SendAsync(request, cancellationToken);
 
             // 更新 Access Token
@@ -112,6 +131,10 @@ public class MeMoriHttpClientHandler : HttpClientHandler
         }
         finally
         {
+            if (sent)
+            {
+                _lastRequestEndTickMs = Environment.TickCount64;
+            }
             _semaphoreSlim.Release();
         }
     }

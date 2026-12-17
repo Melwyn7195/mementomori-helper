@@ -7,18 +7,42 @@ using Microsoft.Extensions.Hosting;
 using Microsoft.OpenApi;
 using MementoMori.Api.Import;
 using MementoMori.Api.Infrastructure.Database;
+using MementoMori.Api.Reroll;
 using Quartz;
 
-var builder = WebApplication.CreateBuilder(args);
+var isRerollMode = args.Contains("--reroll");
+RerollOptions? rerollOptions = null;
+if (isRerollMode)
+{
+    try
+    {
+        rerollOptions = RerollOptions.Parse(args);
+    }
+    catch (Exception ex)
+    {
+        Console.Error.WriteLine($"Error: {ex.Message}");
+        Console.Error.WriteLine(RerollOptions.GetUsageText());
+        Environment.ExitCode = 1;
+        return;
+    }
+
+    if (rerollOptions.ShowHelp)
+    {
+        Console.WriteLine(RerollOptions.GetUsageText());
+        return;
+    }
+}
+
+var builder = WebApplication.CreateBuilder(isRerollMode ? Array.Empty<string>() : args);
 AddUserConfiguration(builder);
 builder.Logging.AddProvider(new MementoMori.Api.Infrastructure.FileLoggerProvider());
 
 // UI language for job logs / API messages: "zh" (default) or "en"
-var uiCulture = System.Globalization.CultureInfo.GetCultureInfo(builder.Configuration["Localization:Culture"] ?? "zh");
+var uiCulture = System.Globalization.CultureInfo.GetCultureInfo(isRerollMode ? "en" : (builder.Configuration["Localization:Culture"] ?? "zh"));
 System.Globalization.CultureInfo.DefaultThreadCurrentCulture = uiCulture;
 System.Globalization.CultureInfo.DefaultThreadCurrentUICulture = uiCulture;
 // 游戏文本 (角色名/装备名, 日志里用到) 也跟着这个语言; zh-TW/zh-Hant 用繁体, 其他 zh 用简体
-MementoMori.Ortega.Share.Masters.TextResourceTable.SetLanguageType(uiCulture.TwoLetterISOLanguageName switch
+MementoMori.Ortega.Share.Masters.TextResourceTable.SetLanguageType(isRerollMode ? LanguageType.enUS : uiCulture.TwoLetterISOLanguageName switch
 {
     "zh" => uiCulture.Name.Contains("TW") || uiCulture.Name.Contains("Hant") ? LanguageType.zhTW : LanguageType.zhCN,
     "ja" => LanguageType.jaJP,
@@ -123,7 +147,10 @@ try
         return;
     }
 
-    await legacyImporter.AutoImportAsync();
+    if (!isRerollMode)
+    {
+        await legacyImporter.AutoImportAsync();
+    }
 }
 catch (Exception ex)
 {
@@ -150,6 +177,20 @@ catch (Exception ex)
 {
     var logger = app.Services.GetRequiredService<ILogger<Program>>();
     logger.LogCritical(ex, "Failed to perform initial master data sync");
+}
+
+if (isRerollMode && rerollOptions != null)
+{
+    using var rerollCts = new CancellationTokenSource();
+    Console.CancelKeyPress += (_, eventArgs) =>
+    {
+        eventArgs.Cancel = true;
+        rerollCts.Cancel();
+    };
+
+    var rerollRunner = app.Services.GetRequiredService<RerollRunner>();
+    Environment.ExitCode = await rerollRunner.RunAsync(rerollOptions, rerollCts.Token);
+    return;
 }
 
 // Configure middleware

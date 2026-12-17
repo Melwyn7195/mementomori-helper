@@ -193,6 +193,12 @@ public partial class NetworkManager : IDisposable
         _logger.LogInformation("Logged in to world {WorldId}, PlayerId: {PlayerId}", worldId, PlayerId);
     }
 
+    public void ConfigureRequestDelay(int minDelayMs, int jitterMs = 0)
+    {
+        MoriHttpClientHandler.MinRequestDelayMs = Math.Max(0, minDelayMs);
+        MoriHttpClientHandler.RequestDelayJitterMs = Math.Max(0, jitterMs);
+    }
+
     /// <summary>
     /// 直接设置并恢复已持久化的 Game API Host（不发起网络请求）
     /// </summary>
@@ -283,11 +289,14 @@ public partial class NetworkManager : IDisposable
         await _requestSemaphore.WaitAsync();
         try
         {
-            // 自动延迟（如果配置了）
-            var autoDelay = _configuration.GetValue<int>("Game:AutoRequestDelay", 0);
-            if (autoDelay > 0)
+            // 自动延迟（如果配置了，且未启用 Handler 级最小间隔节流）
+            if (MoriHttpClientHandler.MinRequestDelayMs <= 0)
             {
-                await Task.Delay(autoDelay);
+                var autoDelay = _configuration.GetValue<int>("Game:AutoRequestDelay", 0);
+                if (autoDelay > 0)
+                {
+                    await Task.Delay(autoDelay);
+                }
             }
 
             var (apiUrl, path) = GetApiInfo<TReq>();

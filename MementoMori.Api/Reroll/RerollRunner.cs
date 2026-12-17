@@ -135,7 +135,9 @@ public partial class RerollRunner
                                 CharacterCounts = result.CharacterCounts,
                                 TargetSummaries = result.TargetSummaries,
                                 PulledSrs = result.PulledSrs,
-                                PlatinumRates = result.PlatinumRates
+                                PlatinumRates = result.PlatinumRates,
+                                ResourcesBeforePlatinum = result.ResourcesBeforePlatinum,
+                                ResourcesAfterPlatinum = result.ResourcesAfterPlatinum
                             };
                         }
                     }
@@ -282,6 +284,14 @@ public partial class RerollRunner
             if (!r.Success)
             {
                 Console.WriteLine($"  Error: {r.Error}");
+            }
+            if (r.ResourcesBeforePlatinum != null)
+            {
+                Console.WriteLine($"  Resources BEFORE Platinum: {r.ResourcesBeforePlatinum.Format()}");
+            }
+            if (r.ResourcesAfterPlatinum != null)
+            {
+                Console.WriteLine($"  Resources AFTER Platinum:  {r.ResourcesAfterPlatinum.Format()}");
             }
             if (r.Linked)
             {

@@ -94,6 +94,8 @@ public sealed class RerollSession
         var tutorialPulls = 0;
         var platinumPulls = 0;
         PlatinumRateSummary? platinumRates = null;
+        PullResourceSnapshot? resourcesBeforePlatinum = null;
+        PullResourceSnapshot? resourcesAfterPlatinum = null;
 
         try
         {
@@ -307,8 +309,16 @@ public sealed class RerollSession
             await ClaimAllMissionsAsync("Post-2-1", cancellationToken);
             await ClaimPresentsAsync(cancellationToken);
 
+            // Snapshot diamonds & all gacha tickets BEFORE pulling Platinum Gacha
+            resourcesBeforePlatinum = CapturePullResourceSnapshot();
+            Log($"Resources BEFORE Platinum Gacha: {resourcesBeforePlatinum.Format()}");
+
             // Pull Platinum Gacha 30x+ (tickets + free diamonds)
             (platinumPulls, platinumRates) = await PullPlatinumGachaAsync(targetRule, queryDropRates, cancellationToken);
+
+            // Snapshot diamonds & all gacha tickets AFTER pulling Platinum Gacha
+            resourcesAfterPlatinum = CapturePullResourceSnapshot(resourcesBeforePlatinum);
+            Log($"Resources AFTER Platinum Gacha: {resourcesAfterPlatinum.Format()}");
 
             // Step 5: Count copies of target characters & summarize SRs
             var (counts, targetSummaries, pulledSrs) = ComputeCharacterSummaries(targetRule, nearMissRule);
@@ -352,7 +362,9 @@ public sealed class RerollSession
                 CharacterCounts = counts,
                 TargetSummaries = targetSummaries,
                 PulledSrs = pulledSrs,
-                PlatinumRates = platinumRates
+                PlatinumRates = platinumRates,
+                ResourcesBeforePlatinum = resourcesBeforePlatinum,
+                ResourcesAfterPlatinum = resourcesAfterPlatinum
             };
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
@@ -371,7 +383,9 @@ public sealed class RerollSession
                 HttpRequestCount = _nm.MoriHttpClientHandler.RequestCount,
                 TutorialGachaPulls = tutorialPulls,
                 PlatinumGachaPulls = platinumPulls,
-                PlatinumRates = platinumRates
+                PlatinumRates = platinumRates,
+                ResourcesBeforePlatinum = resourcesBeforePlatinum,
+                ResourcesAfterPlatinum = resourcesAfterPlatinum
             };
         }
         catch (Exception ex)
@@ -391,7 +405,9 @@ public sealed class RerollSession
                 HttpRequestCount = _nm.MoriHttpClientHandler.RequestCount,
                 TutorialGachaPulls = tutorialPulls,
                 PlatinumGachaPulls = platinumPulls,
-                PlatinumRates = platinumRates
+                PlatinumRates = platinumRates,
+                ResourcesBeforePlatinum = resourcesBeforePlatinum,
+                ResourcesAfterPlatinum = resourcesAfterPlatinum
             };
         }
     }
@@ -1547,6 +1563,41 @@ public sealed class RerollSession
         }
 
         return new string(chars);
+    }
+
+    private PullResourceSnapshot CapturePullResourceSnapshot(PullResourceSnapshot? baseline = null)
+    {
+        var data = _nm.UserSyncData;
+        var freeDiamonds = data.GetUserItemCount(ItemType.CurrencyFree);
+        var paidDiamonds = data.GetUserItemCount(ItemType.CurrencyPaid);
+
+        var ticketCounts = (data.UserItemDtoInfo ?? new List<UserItemDtoInfo>())
+            .Where(i => i.ItemType is ItemType.GachaTicket or ItemType.LuckyChanceGachaTicket)
+            .GroupBy(i => (i.ItemType, i.ItemId))
+            .ToDictionary(g => g.Key, g => g.Sum(x => x.ItemCount));
+
+        var keys = new HashSet<(ItemType ItemType, long ItemId)>(
+            ticketCounts.Where(kv => kv.Value > 0).Select(kv => kv.Key));
+
+        if (baseline != null)
+        {
+            foreach (var t in baseline.GachaTickets)
+            {
+                keys.Add((t.ItemType, t.ItemId));
+            }
+        }
+
+        var tickets = keys
+            .OrderBy(k => k.ItemType)
+            .ThenBy(k => k.ItemId)
+            .Select(k => new GachaTicketBalance(
+                k.ItemType,
+                k.ItemId,
+                SafeItemName(k.ItemType, k.ItemId),
+                ticketCounts.GetValueOrDefault(k, 0)))
+            .ToList();
+
+        return new PullResourceSnapshot(freeDiamonds, paidDiamonds, tickets);
     }
 
     private string FormatItems(IEnumerable<IUserItem>? items)

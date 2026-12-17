@@ -63,6 +63,29 @@ public sealed record RarityRateEntry(
     double NormalRate,
     double SpecialRate);
 
+public sealed record GachaTicketBalance(
+    ItemType ItemType,
+    long ItemId,
+    string Name,
+    long Count);
+
+public sealed record PullResourceSnapshot(
+    long FreeDiamonds,
+    long PaidDiamonds,
+    IReadOnlyList<GachaTicketBalance> GachaTickets)
+{
+    public long TotalDiamonds => FreeDiamonds + PaidDiamonds;
+    public long TotalGachaTickets => GachaTickets.Sum(t => t.Count);
+
+    public string Format()
+    {
+        var tickets = GachaTickets.Count == 0
+            ? "none"
+            : string.Join(", ", GachaTickets.Select(t => $"{t.ItemType}({t.ItemId}) '{t.Name}' x{t.Count}"));
+        return $"Diamonds(Free={FreeDiamonds}, Paid={PaidDiamonds}, Total={TotalDiamonds}) | GachaTickets(Total={TotalGachaTickets}): [{tickets}]";
+    }
+}
+
 public sealed class PlatinumRateSummary
 {
     public long GachaCaseId { get; init; }
@@ -97,6 +120,8 @@ public sealed class RerollAttemptResult
     public List<CharacterCopySummary> TargetSummaries { get; init; } = new();
     public List<CharacterCopySummary> PulledSrs { get; init; } = new();
     public PlatinumRateSummary? PlatinumRates { get; init; }
+    public PullResourceSnapshot? ResourcesBeforePlatinum { get; init; }
+    public PullResourceSnapshot? ResourcesAfterPlatinum { get; init; }
 }
 
 public sealed class LinkedAccountOutputRecord

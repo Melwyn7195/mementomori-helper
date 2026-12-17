@@ -964,6 +964,32 @@ public sealed class RerollSession
                 totalClaimed += ids.Count;
                 Log($"Mission({phase}/{groupType}) claimed {ids.Count}: {FormatItems(rewardResp.RewardInfo?.ItemList)}");
             }
+            catch (NetworkManager.ApiErrorException ex) when (ids.Count > 1 && ex.ErrorCode == ErrorCode.MissionNotOpenMission)
+            {
+                var claimedInGroup = 0;
+                var claimedItems = new List<IUserItem>();
+                foreach (var missionId in ids)
+                {
+                    ct.ThrowIfCancellationRequested();
+                    try
+                    {
+                        var singleResp = await _nm.SendRequest<RewardMissionRequest, RewardMissionResponse>(
+                            new RewardMissionRequest { TargetMissionIdList = new List<long> { missionId } });
+                        SyncTutorialState(_nm.UserSyncData);
+                        claimedInGroup++;
+                        totalClaimed++;
+                        if (singleResp.RewardInfo?.ItemList != null)
+                        {
+                            claimedItems.AddRange(singleResp.RewardInfo.ItemList);
+                        }
+                    }
+                    catch (NetworkManager.ApiErrorException singleEx) when (singleEx.ErrorCode is not ErrorCode.UncaughtException and not ErrorCode.CommonNoSession)
+                    {
+                        // Locked (e.g. Day 2+ Beginner mission) or already received
+                    }
+                }
+                Log($"Mission({phase}/{groupType}) claimed {claimedInGroup}/{ids.Count} one-by-one: {FormatItems(claimedItems)}");
+            }
             catch (NetworkManager.ApiErrorException ex)
             {
                 Log($"Mission({phase}/{groupType}) claim skipped: {ex.ErrorCode}");
@@ -1434,37 +1460,23 @@ public sealed class RerollSession
 
     private async Task<(bool Linked, bool Verified)> LinkOrtegaAccountAsync(long userId, string clientKey, string linkPassword)
     {
-        AddSnsAccountResponse? linkResp = null;
-        try
+        // auth/addSnsAccount targets the Auth server (prd1-auth), which requires an Auth access token
+        // rather than the Game server token held after user/loginPlayer.
+        await _nm.SendRequest<CreateAccessTokenRequest, CreateAccessTokenResponse>(new CreateAccessTokenRequest
         {
-            linkResp = await _nm.SendRequest<AddSnsAccountRequest, AddSnsAccountResponse>(new AddSnsAccountRequest
-            {
-                SnsType = SnsType.OrtegaId,
-                Password = linkPassword,
-                AppleIdToken = string.Empty,
-                GoogleAuthorizationCode = string.Empty,
-                TwitterAccessToken = string.Empty,
-                TwitterAccessTokenSecret = string.Empty
-            });
-        }
-        catch (NetworkManager.ApiErrorException ex) when (ex.ErrorCode is ErrorCode.CommonNoSession or ErrorCode.InvalidRequestHeader or ErrorCode.AuthNotFoundUserAccountDto)
+            UserId = userId,
+            ClientKey = clientKey
+        });
+
+        var linkResp = await _nm.SendRequest<AddSnsAccountRequest, AddSnsAccountResponse>(new AddSnsAccountRequest
         {
-            Log($"auth/addSnsAccount returned {ex.ErrorCode}; refreshing auth token via auth/createAccessToken and retrying...");
-            await _nm.SendRequest<CreateAccessTokenRequest, CreateAccessTokenResponse>(new CreateAccessTokenRequest
-            {
-                UserId = userId,
-                ClientKey = clientKey
-            });
-            linkResp = await _nm.SendRequest<AddSnsAccountRequest, AddSnsAccountResponse>(new AddSnsAccountRequest
-            {
-                SnsType = SnsType.OrtegaId,
-                Password = linkPassword,
-                AppleIdToken = string.Empty,
-                GoogleAuthorizationCode = string.Empty,
-                TwitterAccessToken = string.Empty,
-                TwitterAccessTokenSecret = string.Empty
-            });
-        }
+            SnsType = SnsType.OrtegaId,
+            Password = linkPassword,
+            AppleIdToken = string.Empty,
+            GoogleAuthorizationCode = string.Empty,
+            TwitterAccessToken = string.Empty,
+            TwitterAccessTokenSecret = string.Empty
+        });
 
         var mapLinked = linkResp.UserSyncData?.DataLinkageMap?.GetValueOrDefault(SnsType.OrtegaId) == true
             || _nm.UserSyncData.DataLinkageMap?.GetValueOrDefault(SnsType.OrtegaId) == true

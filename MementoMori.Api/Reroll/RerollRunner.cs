@@ -71,11 +71,22 @@ public partial class RerollRunner
         var results = new ConcurrentBag<RerollAttemptResult>();
         var nextAttempt = 0;
 
-        var workers = Enumerable.Range(0, options.Concurrency).Select(workerIdx => Task.Run(async () =>
+        var workerCount = options.MaxAttempts > 0
+            ? Math.Min(options.Concurrency, options.MaxAttempts)
+            : options.Concurrency;
+
+        var workers = Enumerable.Range(0, workerCount).Select(workerIdx => Task.Run(async () =>
         {
             if (workerIdx > 0)
             {
-                await Task.Delay(workerIdx * 500, stopOnHitCts.Token);
+                try
+                {
+                    await Task.Delay(workerIdx * 800, stopOnHitCts.Token);
+                }
+                catch (OperationCanceledException)
+                {
+                    return;
+                }
             }
 
             while (!stopOnHitCts.Token.IsCancellationRequested)
@@ -96,7 +107,6 @@ public partial class RerollRunner
 
                 var queryRates = attempt == 1;
                 var result = await session.RunAsync(attempt, authToken, options, targetRule, nearMissRule, queryRates, stopOnHitCts.Token);
-                results.Add(result);
 
                 if (result.Linked && !string.IsNullOrEmpty(result.LinkPassword))
                 {
@@ -136,9 +146,11 @@ public partial class RerollRunner
                     }
                 }
 
+                results.Add(result);
+
                 if (result.MatchType == RerollMatchType.Target)
                 {
-                    _logger.LogInformation("TARGET HIT on attempt #{Attempt}! Stopping remaining workers.", attempt);
+                    _logger.LogInformation("TARGET HIT on attempt #{Attempt} (worker #{Worker})! Stopping remaining workers.", attempt, workerIdx + 1);
                     stopOnHitCts.Cancel();
                     break;
                 }

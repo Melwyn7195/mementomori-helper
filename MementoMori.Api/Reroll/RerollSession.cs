@@ -305,13 +305,13 @@ public sealed class RerollSession
             await TryClearTutorialAsync(OrtegaConst.Tutorial.NextChapterTutorialId, "NextChapter");
             await SyncOpenContentsForQuestAsync(QuestIdAt(13), cancellationToken);
 
-            // Post-2-1: getMypage -> presents -> limited & monthly login bonuses -> follow-up missions
+            // Post-2-1: getMypage -> presents -> monthly login bonus -> follow-up missions
             var mypageResp = await _nm.SendRequest<GetMypageRequest, GetMypageResponse>(
                 new GetMypageRequest { LanguageType = LanguageType.enUS });
             Log($"Step 11 user/getMypage OK: ReceivableLimitedLoginBonusId={mypageResp.ReceivableLimitedLoginBonusId}, Icons={mypageResp.MypageInfo?.MypageIconInfos?.Count ?? 0}, FreeDiamonds={_nm.UserSyncData.GetUserItemCount(ItemType.CurrencyFree)}");
 
             await ClaimPresentsAsync(cancellationToken);
-            await ClaimLoginBonusesAsync(mypageResp, cancellationToken);
+            await ClaimLoginBonusesAsync(cancellationToken);
             await ClaimAllMissionsAsync("Post-2-1", cancellationToken);
             await ClaimPresentsAsync(cancellationToken);
 
@@ -319,7 +319,7 @@ public sealed class RerollSession
             resourcesBeforePlatinum = CapturePullResourceSnapshot();
             Log($"Resources BEFORE Platinum Gacha: {resourcesBeforePlatinum.Format()}");
 
-            // Pull Platinum Gacha 30x+ (tickets + free diamonds)
+            // Pull Platinum Gacha (tickets only, no diamonds spent)
             (platinumPulls, platinumRates) = await PullPlatinumGachaAsync(targetRule, queryDropRates, cancellationToken);
 
             // Snapshot diamonds & all gacha tickets AFTER pulling Platinum Gacha
@@ -1079,68 +1079,9 @@ public sealed class RerollSession
         }
     }
 
-    private async Task ClaimLoginBonusesAsync(GetMypageResponse mypageResp, CancellationToken ct)
+    private async Task ClaimLoginBonusesAsync(CancellationToken ct)
     {
-        // 1. Limited-time login bonuses
-        var limitedIds = (mypageResp.MypageInfo?.MypageIconInfos ?? new())
-            .Where(d => d.TransferDetailInfo?.TransferSpotType == TransferSpotType.LimitedLoginBonus)
-            .Select(d => d.TransferDetailInfo.NumberInfo1)
-            .Where(id => id > 0)
-            .ToHashSet();
-
-        if (mypageResp.ReceivableLimitedLoginBonusId > 0)
-            limitedIds.Add(mypageResp.ReceivableLimitedLoginBonusId);
-
-        foreach (var limitedId in limitedIds.OrderBy(x => x))
-        {
-            ct.ThrowIfCancellationRequested();
-            try
-            {
-                var info = await _nm.SendRequest<GetLimitedLoginBonusInfoRequest, GetLimitedLoginBonusInfoResponse>(
-                    new GetLimitedLoginBonusInfoRequest { LimitedLoginBonusId = limitedId });
-                var rewardListMb = LimitedLoginBonusRewardListTable.GetById(limitedId);
-                if (rewardListMb?.DailyRewardList == null) continue;
-
-                foreach (var daily in rewardListMb.DailyRewardList)
-                {
-                    if (info.ReceivedDateList?.Contains(daily.Date) == true) continue;
-                    if (info.TotalLoginCount < daily.Date) continue;
-                    try
-                    {
-                        var resp = await _nm.SendRequest<ReceiveDailyLimitedLoginBonusRequest, ReceiveDailyLimitedLoginBonusResponse>(
-                            new ReceiveDailyLimitedLoginBonusRequest { LimitedLoginBonusId = limitedId, ReceiveDate = daily.Date });
-                        Log($"LimitedLoginBonus({limitedId}) daily #{daily.Date}: {FormatItems(resp.RewardItemList?.Select(x => x.Item))}");
-                    }
-                    catch (NetworkManager.ApiErrorException ex)
-                    {
-                        Log($"LimitedLoginBonus({limitedId}) daily #{daily.Date} skipped: {ex.ErrorCode}");
-                    }
-                }
-
-                if (rewardListMb.ExistSpecialReward
-                    && rewardListMb.SpecialRewardItem != null
-                    && info.TotalLoginCount >= rewardListMb.SpecialRewardItem.Date
-                    && !info.IsReceivedSpecialReward)
-                {
-                    try
-                    {
-                        var resp = await _nm.SendRequest<ReceiveSpecialLimitedLoginBonusRequest, ReceiveSpecialLimitedLoginBonusResponse>(
-                            new ReceiveSpecialLimitedLoginBonusRequest { LimitedLoginBonusId = limitedId });
-                        Log($"LimitedLoginBonus({limitedId}) special: {FormatItems(resp.RewardItemList?.Select(x => x.Item))}");
-                    }
-                    catch (NetworkManager.ApiErrorException ex)
-                    {
-                        Log($"LimitedLoginBonus({limitedId}) special skipped: {ex.ErrorCode}");
-                    }
-                }
-            }
-            catch (NetworkManager.ApiErrorException ex)
-            {
-                Log($"LimitedLoginBonus({limitedId}) info skipped: {ex.ErrorCode}");
-            }
-        }
-
-        // 2. Monthly login bonus (server day resets at 04:00 local server time)
+        // Monthly login bonus (server day resets at 04:00 local server time; LimitedLoginBonus is intentionally skipped)
         ct.ThrowIfCancellationRequested();
         try
         {
@@ -1227,9 +1168,9 @@ public sealed class RerollSession
 
             var buttons = currentCase.GachaButtonInfoList ?? new List<GachaButtonInfo>();
 
-            // Priority: free/0-cost -> 10x tickets -> 10x free diamonds -> 1x tickets -> 1x free diamonds
+            // Priority: free/0-cost -> 10x tickets -> 1x tickets (tickets only, never spend diamonds)
             var nextButton = buttons
-                .Where(b => CanAffordGachaButton(b, allowDiamonds: true))
+                .Where(b => CanAffordGachaButton(b, allowDiamonds: false))
                 .OrderByDescending(b => b.ConsumeUserItem == null || b.ConsumeUserItem.ItemCount == 0)
                 .ThenByDescending(b => b.ConsumeUserItem?.ItemType == ItemType.GachaTicket)
                 .ThenByDescending(b => b.LotteryCount)

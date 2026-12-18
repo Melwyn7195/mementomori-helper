@@ -36,7 +36,7 @@
 - **Wall-Clock Duration (1 reroll @ 0ms game-API default + 2500ms global `AUTH_BASE` cap)**: **`41.67s` (`00:41.67`)**, `111` HTTP requests (`avg 379ms/req`), `4` `AUTH_BASE` requests
 - **Wall-Clock Duration (2 concurrent workers, 2 attempts)**: **`51.89s` (`00:51.89`)**, `avg 48.70s/attempt`, `115` HTTP requests each, `8` global `AUTH_BASE` requests (`2/2` succeeded & `Verified=True`)
 - **All 13 Steps Status**: Passed cleanly (`1-1` through `2-1`, Town 1 & Town 2 `quest/mapBuilding`, Illya memory story `storyId=7`, Tutorial 10x `case=19`, Missions, `user/getMypage`, Presents, Monthly Login Bonus (`LimitedLoginBonus` intentionally skipped), Platinum Gacha `case=20 -> case=1`, `auth/createAccessToken` + `auth/addSnsAccount`)
-  - *Note*: `Mission(Post-Platinum-Pull/Beginner)` returned `MissionNotOpenMission` when claiming a single locked Day 2+ Beginner mission ID; handled cleanly without failing the run.
+  - *Note*: `RerollMissionGroups` queries only `Main` + `Beginner` at `Pre-2-1` and only `Main` afterward (`Post-2-1`, `Post-Platinum-Pull`), eliminating ~12 extra HTTP requests per attempt and `MissionNotOpenMission` log noise while keeping all 23 Platinum tickets and 520 Free Diamonds.
 - **Exact Diamonds & Gacha Tickets BEFORE Platinum Gacha** (after claiming Missions, Presents, and Monthly Login Bonus; `LimitedLoginBonus` skipped):
   - **Diamonds**: `Free = 520`, `Paid = 0`, `Total = 520` (`20` Illya memory story + `400` Main Missions + `100` Beginner Missions)
   - **Gacha Tickets (`Total = 23`)**:

@@ -33,15 +33,16 @@ namespace MementoMori.Api.Reroll;
 
 public sealed class RerollSession
 {
+    // Only Main and Beginner grant Platinum tickets or Free Diamonds on fresh Chapter 1-2 guest accounts
     private static readonly MissionGroupType[] RerollMissionGroups =
     {
         MissionGroupType.Main,
-        MissionGroupType.Beginner,
-        MissionGroupType.Daily,
-        MissionGroupType.Weekly,
-        MissionGroupType.Limited,
-        MissionGroupType.NewCharacter,
-        MissionGroupType.Panel
+        MissionGroupType.Beginner
+    };
+
+    private static readonly MissionGroupType[] PostPre21MissionGroups =
+    {
+        MissionGroupType.Main
     };
 
     private readonly NetworkManager _nm;
@@ -52,7 +53,6 @@ public sealed class RerollSession
 
     private readonly HashSet<long> _openedContentIds = new();
     private readonly HashSet<long> _clearedTutorialIds = new();
-    private readonly HashSet<MissionGroupType> _activeMissionGroups = new();
     private readonly List<GachaResultItem> _allDrawnItems = new();
     private readonly List<UserItem> _allReleasedOrAddedItems = new();
 
@@ -953,9 +953,9 @@ public sealed class RerollSession
 
     private async Task ClaimAllMissionsAsync(string phase, CancellationToken ct)
     {
-        var groupsToQuery = phase != "Pre-2-1" && _activeMissionGroups.Count > 0
-            ? RerollMissionGroups.Where(g => _activeMissionGroups.Contains(g))
-            : RerollMissionGroups;
+        var groupsToQuery = phase == "Pre-2-1"
+            ? RerollMissionGroups
+            : PostPre21MissionGroups;
 
         var missionInfoDict = new Dictionary<MissionGroupType, MissionInfo>();
         foreach (var group in groupsToQuery)
@@ -970,7 +970,6 @@ public sealed class RerollSession
                     foreach (var (gt, info) in resp.MissionInfoDict)
                     {
                         missionInfoDict[gt] = info;
-                        _activeMissionGroups.Add(gt);
                     }
                 }
             }

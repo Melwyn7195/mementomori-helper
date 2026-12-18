@@ -1,5 +1,54 @@
 namespace MementoMori.Api.Infrastructure;
 
+public sealed class SharedRequestThrottle : IDisposable
+{
+    private readonly SemaphoreSlim _semaphore = new(1, 1);
+    private long _lastRequestEndTickMs;
+
+    public int MinDelayMs { get; }
+    public int JitterMs { get; }
+    public int RequestCount { get; private set; }
+
+    public SharedRequestThrottle(int minDelayMs, int jitterMs = 0)
+    {
+        MinDelayMs = Math.Max(0, minDelayMs);
+        JitterMs = Math.Max(0, jitterMs);
+    }
+
+    public async Task<T> ExecuteAsync<T>(Func<CancellationToken, Task<T>> action, CancellationToken cancellationToken)
+    {
+        await _semaphore.WaitAsync(cancellationToken);
+        var sent = false;
+        try
+        {
+            if (MinDelayMs > 0 && _lastRequestEndTickMs > 0)
+            {
+                var jitter = JitterMs > 0 ? Random.Shared.Next(0, JitterMs + 1) : 0;
+                var requiredDelayMs = MinDelayMs + jitter;
+                var elapsedMs = Environment.TickCount64 - _lastRequestEndTickMs;
+                if (elapsedMs < requiredDelayMs)
+                {
+                    await Task.Delay((int)(requiredDelayMs - elapsedMs), cancellationToken);
+                }
+            }
+
+            sent = true;
+            RequestCount++;
+            return await action(cancellationToken);
+        }
+        finally
+        {
+            if (sent)
+            {
+                _lastRequestEndTickMs = Environment.TickCount64;
+            }
+            _semaphore.Release();
+        }
+    }
+
+    public void Dispose() => _semaphore.Dispose();
+}
+
 /// <summary>
 /// Memento Mori HTTP 客户端处理器
 /// 管理 Ortega 协议的特殊 Header
@@ -8,6 +57,13 @@ public class MeMoriHttpClientHandler : HttpClientHandler
 {
     private readonly Dictionary<string, string> _managedHeaders = new();
     private readonly SemaphoreSlim _semaphoreSlim = new(1, 1);
+    private long _lastRequestEndTickMs;
+
+    public int MinRequestDelayMs { get; set; }
+    public int RequestDelayJitterMs { get; set; }
+    public Uri? AuthBaseUri { get; set; }
+    public SharedRequestThrottle? AuthBaseThrottle { get; set; }
+    public int RequestCount { get; private set; }
 
     public event Action<string>? AccessTokenUpdated;
     public event Action<string>? OrtegaUuidUpdated;
@@ -64,15 +120,42 @@ public class MeMoriHttpClientHandler : HttpClientHandler
         CancellationToken cancellationToken)
     {
         await _semaphoreSlim.WaitAsync(cancellationToken);
+        var sentNonAuth = false;
         try
         {
+            var isAuthBase = AuthBaseThrottle != null && IsAuthBaseRequest(request.RequestUri);
+            if (!isAuthBase && MinRequestDelayMs > 0 && _lastRequestEndTickMs > 0)
+            {
+                var jitter = RequestDelayJitterMs > 0 ? Random.Shared.Next(0, RequestDelayJitterMs + 1) : 0;
+                var requiredDelayMs = MinRequestDelayMs + jitter;
+                var elapsedMs = Environment.TickCount64 - _lastRequestEndTickMs;
+                if (elapsedMs < requiredDelayMs)
+                {
+                    await Task.Delay((int) (requiredDelayMs - elapsedMs), cancellationToken);
+                }
+            }
+
             // 添加自定义 Headers
             foreach (var pair in _managedHeaders)
             {
                 request.Headers.TryAddWithoutValidation(pair.Key, pair.Value);
             }
 
-            var response = await base.SendAsync(request, cancellationToken);
+            HttpResponseMessage response;
+            if (isAuthBase)
+            {
+                response = await AuthBaseThrottle!.ExecuteAsync(ct =>
+                {
+                    RequestCount++;
+                    return base.SendAsync(request, ct);
+                }, cancellationToken);
+            }
+            else
+            {
+                sentNonAuth = true;
+                RequestCount++;
+                response = await base.SendAsync(request, cancellationToken);
+            }
 
             // 更新 Access Token
             if (response.Headers.TryGetValues("orteganextaccesstoken", out var accessTokenHeaders))
@@ -112,8 +195,33 @@ public class MeMoriHttpClientHandler : HttpClientHandler
         }
         finally
         {
+            if (sentNonAuth)
+            {
+                _lastRequestEndTickMs = Environment.TickCount64;
+            }
             _semaphoreSlim.Release();
         }
+    }
+
+    private bool IsAuthBaseRequest(Uri? requestUri)
+    {
+        if (AuthBaseUri == null || requestUri == null)
+        {
+            return false;
+        }
+
+        if (!string.Equals(AuthBaseUri.Scheme, requestUri.Scheme, StringComparison.OrdinalIgnoreCase) ||
+            !string.Equals(AuthBaseUri.Host, requestUri.Host, StringComparison.OrdinalIgnoreCase) ||
+            AuthBaseUri.Port != requestUri.Port)
+        {
+            return false;
+        }
+
+        var basePath = AuthBaseUri.AbsolutePath.TrimEnd('/');
+        var reqPath = requestUri.AbsolutePath;
+        return string.IsNullOrEmpty(basePath)
+            || string.Equals(reqPath, basePath, StringComparison.OrdinalIgnoreCase)
+            || reqPath.StartsWith(basePath + "/", StringComparison.OrdinalIgnoreCase);
     }
 
     protected override void Dispose(bool disposing)

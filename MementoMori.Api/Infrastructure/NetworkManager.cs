@@ -80,6 +80,8 @@ public partial class NetworkManager : IDisposable
 
     // Last login request
     private LoginRequest? _lastLoginRequest;
+    [AutoConstructorIgnore]
+    private bool _allowAutoRequestDelay = true;
 
     // Synchronized data
     public UserSyncData UserSyncData { get; private set; } = new();
@@ -96,7 +98,8 @@ public partial class NetworkManager : IDisposable
         // 创建 HTTP 处理器
         MoriHttpClientHandler = new MeMoriHttpClientHandler
         {
-            AppVersion = _versionService.AppVersion
+            AppVersion = _versionService.AppVersion,
+            AuthBaseUri = _authApiUrl
         };
 
         // 创建 HTTP 客户端
@@ -193,6 +196,14 @@ public partial class NetworkManager : IDisposable
         _logger.LogInformation("Logged in to world {WorldId}, PlayerId: {PlayerId}", worldId, PlayerId);
     }
 
+    public void ConfigureRequestDelay(int minDelayMs, int jitterMs = 0, SharedRequestThrottle? authBaseThrottle = null)
+    {
+        _allowAutoRequestDelay = false;
+        MoriHttpClientHandler.MinRequestDelayMs = Math.Max(0, minDelayMs);
+        MoriHttpClientHandler.RequestDelayJitterMs = Math.Max(0, jitterMs);
+        MoriHttpClientHandler.AuthBaseThrottle = authBaseThrottle;
+    }
+
     /// <summary>
     /// 直接设置并恢复已持久化的 Game API Host（不发起网络请求）
     /// </summary>
@@ -283,11 +294,14 @@ public partial class NetworkManager : IDisposable
         await _requestSemaphore.WaitAsync();
         try
         {
-            // 自动延迟（如果配置了）
-            var autoDelay = _configuration.GetValue<int>("Game:AutoRequestDelay", 0);
-            if (autoDelay > 0)
+            // 自动延迟（如果配置了，且未启用显式节流配置）
+            if (_allowAutoRequestDelay && MoriHttpClientHandler.MinRequestDelayMs <= 0)
             {
-                await Task.Delay(autoDelay);
+                var autoDelay = _configuration.GetValue<int>("Game:AutoRequestDelay", 0);
+                if (autoDelay > 0)
+                {
+                    await Task.Delay(autoDelay);
+                }
             }
 
             var (apiUrl, path) = GetApiInfo<TReq>();

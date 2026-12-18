@@ -4,13 +4,14 @@ namespace MementoMori.Api.Reroll;
 
 public sealed class RerollOptions
 {
-    public const int MinimumAllowedDelayMs = 2500;
+    public const int AuthBaseMinDelayMs = 2500;
+    public const int DefaultDelayMs = 0;
     public const long DefaultWorldId = 5012;
     public const string DefaultTargetSpec = "Florence:3,Merlyn:1";
 
     public long WorldId { get; private set; } = DefaultWorldId;
-    public int DelayMs { get; private set; } = MinimumAllowedDelayMs;
-    public int JitterMs { get; private set; } = 150;
+    public int DelayMs { get; private set; } = DefaultDelayMs;
+    public int JitterMs { get; private set; }
     public string TargetSpec { get; private set; } = DefaultTargetSpec;
     public string? NearMissSpec { get; private set; }
     public int MaxAttempts { get; private set; }
@@ -18,8 +19,6 @@ public sealed class RerollOptions
     public bool TestLink { get; private set; }
     public string? OutputPath { get; private set; }
     public bool ShowHelp { get; private set; }
-    public bool WasDelayClamped { get; private set; }
-    public int RequestedDelayMs { get; private set; } = MinimumAllowedDelayMs;
 
     public static RerollOptions Parse(string[] args)
     {
@@ -64,16 +63,9 @@ public sealed class RerollOptions
                     if (opts.WorldId <= 0) throw new ArgumentException("--world must be positive");
                     break;
                 case "--delay-ms":
-                    opts.RequestedDelayMs = ParseInt(key, ReadValue());
-                    if (opts.RequestedDelayMs < MinimumAllowedDelayMs)
-                    {
-                        opts.WasDelayClamped = true;
-                        opts.DelayMs = MinimumAllowedDelayMs;
-                    }
-                    else
-                    {
-                        opts.DelayMs = opts.RequestedDelayMs;
-                    }
+                    opts.DelayMs = ParseInt(key, ReadValue());
+                    if (opts.DelayMs < 0)
+                        throw new ArgumentException("--delay-ms must be >= 0");
                     break;
                 case "--jitter-ms":
                     opts.JitterMs = Math.Max(0, ParseInt(key, ReadValue()));
@@ -118,8 +110,8 @@ public sealed class RerollOptions
 
         Options:
           --world <long>         Target world ID (default: 5012)
-          --delay-ms <int>       Min delay in ms between HTTP requests per session (min & default: 2500)
-          --jitter-ms <int>      Optional random jitter ms added on top of delay-ms (default: 150)
+          --delay-ms <int>       Min delay in ms between game-API HTTP requests per session (default: 0, no floor; AUTH_BASE is globally capped at >=2500ms)
+          --jitter-ms <int>      Optional random jitter ms added on top of request delays (default: 0)
           --target <spec>        Target rule, e.g. "Florence:3,Merlyn:1" (supports '|' OR clauses)
           --near-miss <spec>     Optional near-miss rule to also link & save, e.g. "Florence:1,Merlyn:1|Florence:2"
           --max-attempts <int>   Max guest attempts across all workers (0 = unlimited until target hit, default: 0)

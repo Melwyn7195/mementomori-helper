@@ -1,11 +1,11 @@
 # MementoMori Headless CLI Reroller — Handoff & Verification Summary
 
 - **Branch**: `ao/bd2db3e4`
-- **Target**: EU World `5012` (13-step guest flow, no tutorial skip, `>= 2500ms` minimum per-request delay per session, `auth/addSnsAccount` `SnsType.OrtegaId` linking)
+- **Target**: EU World `5012` (13-step guest flow, no tutorial skip, `>= 2500ms` global cap on `AUTH_BASE` requests shared across workers, `0ms` default with no floor for game-API requests, `auth/addSnsAccount` `SnsType.OrtegaId` linking)
 - **Build Status**: Clean (`dotnet build MementoMori.Api/MementoMori.Api.csproj --no-restore` -> `0 Error(s)` on .NET 10 SDK `10.0.405`)
 - **Live Verification Status**:
-  - **Full end-to-end World 5012 pass** on commit `bf63094` (`Exit Code 0`, all steps 1–12 + `auth/addSnsAccount` `OrtegaId` linking verified `DataLinkageMap[OrtegaId]=True, IsDataLinkage=True` in `303.24s`).
-  - **Latest commit** adds explicit `PullResourceSnapshot` BEFORE/AFTER Platinum Gacha diamond (free/paid) and gacha ticket (type/ID/name/count) structured logging & summary printing (compiled cleanly with `0 Error(s)`; the follow-up live run was interrupted by a sandbox pause/network timeout at stage `1-9 -> Town 2` past the UTC wrap-up deadline, so a quick 1-attempt re-run locally will confirm the new formatted snapshot lines directly).
+  - **1-attempt World 5012 pass (`0ms` game-API delay + `2500ms` global `AUTH_BASE` cap)**: `Exit Code 0`, all 13 steps + `auth/addSnsAccount` `OrtegaId` linking (`DataLinkageMap[OrtegaId]=True, IsDataLinkage=True, Verified=True`) in `41.54s` (`116` HTTP requests, `avg 361ms/req`, `4` `AUTH_BASE` requests), with structured BEFORE/AFTER Platinum Gacha diamond and gacha ticket snapshot lines verified.
+  - **2-worker concurrent pass (`--concurrency 2 --max-attempts 2 --test-link`)**: `Exit Code 0`, `2/2` attempts succeeded in `51.89s` (`avg 48.70s/attempt`, `8` global `AUTH_BASE` requests, both `Verified=True`).
 
 ---
 
@@ -19,20 +19,21 @@
 - `Tutorial/SkipTutorialRequest.cs` & `Tutorial/SkipTutorialResponse.cs` (`[OrtegaApi("tutorial/skipTutorial", true, false)]`)
 
 ### Modified / Added in `MementoMori.Api/`
-- `Infrastructure/MeMoriHttpClientHandler.cs`: Per-handler monotonic `MinRequestDelayMs` (`>= 2500ms`) + optional `RequestDelayJitterMs` throttling and `RequestCount` tracking inside `_semaphoreSlim`.
-- `Infrastructure/NetworkManager.cs`: Added `ConfigureRequestDelay(int minDelayMs, int jitterMs = 0)` and bypassed `Game:AutoRequestDelay` when `MinRequestDelayMs > 0`.
+- `Infrastructure/MeMoriHttpClientHandler.cs`: Added `SharedRequestThrottle` for global `AUTH_BASE` (`AuthBaseUri`) `>= 2500ms` throttling shared across concurrent workers, while keeping per-handler `MinRequestDelayMs` + `RequestDelayJitterMs` (`0ms` default, no floor) for game-API requests and `RequestCount` tracking inside `_semaphoreSlim`.
+- `Infrastructure/NetworkManager.cs`: Added `ConfigureRequestDelay(int minDelayMs, int jitterMs = 0, SharedRequestThrottle? authBaseThrottle = null)` and disabled `Game:AutoRequestDelay` fallback when explicitly configured.
 - `Program.cs`: Early `--reroll` CLI dispatch after `MasterDataService.SyncMasterDataAsync()` (forces `enUS` text resources, skips Kestrel/Quartz/`AutoLoginService`/`RewardTracker`, exits cleanly with status code).
 - `Reroll/RerollModels.cs`: Rule, attempt result, live rate summary, `GachaTicketBalance`, `PullResourceSnapshot`, and JSONL output models.
-- `Reroll/RerollOptions.cs`: CLI parser (`--world`, `--delay-ms`, `--jitter-ms`, `--target`, `--near-miss`, `--max-attempts`, `--concurrency`, `--test-link`, `--output`, `--help`) + dynamic character name resolution against `CharacterTable` & English `TextResourceTable`.
-- `Reroll/RerollSession.cs`: Full 13-step guest flow (stages `1-1`..`2-1`, `battle/auto` + `battle/nextQuest`, `tutorial/openContent`, `tutorial/clearTutorial`, Town 1 & Town 2 `quest/mapBuilding`, Illya Lv2 + gear equip + Iris Lv11 + Illya memory story + Rosalie Lv11, Tutorial 10x Gacha `case=19`, Missions, `user/getMypage`, Presents, Limited & Monthly Login Bonuses, BEFORE/AFTER resource snapshots, Platinum Gacha `case=20 -> case=1` + `gacha/getLotteryItemList`, duplicate counting across roster/draws/shards, and `auth/createAccessToken` + `auth/addSnsAccount`).
-- `Reroll/RerollRunner.cs`: Multi-worker runner (`--concurrency N` with isolated DI scope, transient `NetworkManager`, unique `OrtegaUuid`, and independent `>= 2500ms` delay per worker), staggered worker start, shared stop-on-target-hit cancellation, thread-safe JSONL output append, and summary printer.
+- `Reroll/RerollOptions.cs`: CLI parser (`--world`, `--delay-ms` defaulting to `0` with no floor, `--jitter-ms`, `--target`, `--near-miss`, `--max-attempts`, `--concurrency`, `--test-link`, `--output`, `--help`) + dynamic character name resolution against `CharacterTable` & English `TextResourceTable`.
+- `Reroll/RerollSession.cs`: Full 13-step guest flow (stages `1-1`..`2-1`, `battle/auto` + `battle/nextQuest`, `tutorial/openContent`, `tutorial/clearTutorial` with `FooterGacha` post-`GiveGachaTicket` pacing & `UncaughtException` single retry, Town 1 & Town 2 `quest/mapBuilding`, Illya Lv2 + gear equip + Iris Lv11 + Illya memory story + Rosalie Lv11, Tutorial 10x Gacha `case=19`, Missions, `user/getMypage`, Presents, Limited & Monthly Login Bonuses, BEFORE/AFTER resource snapshots, Platinum Gacha `case=20 -> case=1` + `gacha/getLotteryItemList`, duplicate counting across roster/draws/shards, and `auth/createAccessToken` + `auth/addSnsAccount`).
+- `Reroll/RerollRunner.cs`: Multi-worker runner (`--concurrency N` with isolated DI scope, transient `NetworkManager`, unique `OrtegaUuid`, and shared global `>= 2500ms` `AUTH_BASE` throttle across workers and comeback verification), staggered worker start, shared stop-on-target-hit cancellation, thread-safe JSONL output append, and summary printer.
 
 ---
 
-## 2. Live World 5012 Verification Measurements (from passing run on `bf63094`)
+## 2. Live World 5012 Verification Measurements
 
 - **App / Master Version**: `AppVersion=5.4.2`, `MasterVersion=1797485402037`
-- **Wall-Clock Duration (1 reroll @ 2500ms + 0..150ms jitter)**: **`303.24s` (`05:03.24`)**, `115` HTTP requests (`avg 2660ms/req`)
+- **Wall-Clock Duration (1 reroll @ 0ms game-API default + 2500ms global `AUTH_BASE` cap)**: **`41.54s` (`00:41.54`)**, `116` HTTP requests (`avg 361ms/req`), `4` `AUTH_BASE` requests
+- **Wall-Clock Duration (2 concurrent workers, 2 attempts)**: **`51.89s` (`00:51.89`)**, `avg 48.70s/attempt`, `115` HTTP requests each, `8` global `AUTH_BASE` requests (`2/2` succeeded & `Verified=True`)
 - **All 13 Steps Status**: Passed cleanly (`1-1` through `2-1`, Town 1 & Town 2 `quest/mapBuilding`, Illya memory story `storyId=7`, Tutorial 10x `case=19`, Missions, `user/getMypage`, Presents, `LimitedLoginBonus(17)`, Monthly Login Bonus, Platinum Gacha `case=20 -> case=1`, `auth/createAccessToken` + `auth/addSnsAccount`)
   - *Note*: `Mission(Post-Platinum-Pull/Beginner)` returned `MissionNotOpenMission` when claiming a single locked Day 2+ Beginner mission ID; handled cleanly without failing the run.
 - **Exact Diamonds & Gacha Tickets BEFORE Platinum Gacha** (after claiming Missions, Presents, Limited Login Bonus #17, and Monthly Login Bonus):
@@ -68,13 +69,13 @@ dotnet build MementoMori.Api/MementoMori.Api.csproj
 ### Single-attempt verification (with BEFORE/AFTER resource snapshot logging + `--test-link`)
 ```bash
 dotnet run --project MementoMori.Api --no-build -- \
-  --reroll --world 5012 --delay-ms 2500 --max-attempts 1 --test-link
+  --reroll --world 5012 --max-attempts 1 --test-link
 ```
 
 ### Launch 3-concurrent-worker hunt locally
 ```bash
 dotnet run --project MementoMori.Api --no-build -- \
-  --reroll --world 5012 --delay-ms 2500 --concurrency 3 \
+  --reroll --world 5012 --concurrency 3 \
   --target "Florence:3,Merlyn:1" \
   --near-miss "Florence:1,Merlyn:1|Florence:2" \
   --output reroll-hits.jsonl

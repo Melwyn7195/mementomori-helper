@@ -79,6 +79,7 @@ public sealed class RerollSession
         TargetRule targetRule,
         TargetRule? nearMissRule,
         bool queryDropRates,
+        SharedRequestThrottle? authBaseThrottle,
         CancellationToken cancellationToken)
     {
         _attemptNumber = attemptNumber;
@@ -99,7 +100,7 @@ public sealed class RerollSession
 
         try
         {
-            _nm.ConfigureRequestDelay(options.DelayMs, options.JitterMs);
+            _nm.ConfigureRequestDelay(options.DelayMs, options.JitterMs, authBaseThrottle);
             _nm.SetCultureInfo(CultureInfo.GetCultureInfo("en-US"));
 
             var timeServerId = options.WorldId / 1000;
@@ -280,9 +281,14 @@ public sealed class RerollSession
 
             // Tutorial 10x gacha
             await SyncOpenContentsForQuestAsync(QuestIdAt(12), cancellationToken);
-            await TryClearTutorialAsync(OrtegaConst.Tutorial.NextChapterTutorialId, "NextChapter");
-            await TryClearTutorialAsync(OrtegaConst.Tutorial.GiveGachaTicketTutorialId, "GiveGachaTicket");
-            await TryClearTutorialAsync(16, "FooterGacha");
+            await TryClearTutorialAsync(OrtegaConst.Tutorial.NextChapterTutorialId, "NextChapter", cancellationToken);
+            await TryClearTutorialAsync(OrtegaConst.Tutorial.GiveGachaTicketTutorialId, "GiveGachaTicket", cancellationToken);
+            if (!_clearedTutorialIds.Contains(16))
+            {
+                // Server throws UncaughtException on FooterGacha (id=16) when called immediately after GiveGachaTicket (id=10)
+                await Task.Delay(2000, cancellationToken);
+            }
+            await TryClearTutorialAsync(16, "FooterGacha", cancellationToken);
             Log($"Pre-TutorialGacha state: BossMax={_nm.UserSyncData.UserBattleBossDtoInfo?.BossClearMaxQuestId}, Cleared=[{string.Join(",", _clearedTutorialIds.OrderBy(x => x))}], Items=[{FormatItems(_nm.UserSyncData.UserItemDtoInfo?.Where(i => i.ItemType is ItemType.GachaTicket or ItemType.CurrencyFree))}]");
             tutorialPulls = await PullTutorialGachaAsync(cancellationToken);
 
@@ -494,24 +500,36 @@ public sealed class RerollSession
         }
     }
 
-    private async Task TryClearTutorialAsync(long tutorialId, string label)
+    private async Task TryClearTutorialAsync(long tutorialId, string label, CancellationToken ct = default)
     {
         if (tutorialId <= 0 || _clearedTutorialIds.Contains(tutorialId)) return;
-        try
+        for (var attempt = 0; attempt < 2; attempt++)
         {
-            await _nm.SendRequest<ClearTutorialRequest, ClearTutorialResponse>(new ClearTutorialRequest { ClearTutorialId = tutorialId });
-            SyncTutorialState(_nm.UserSyncData);
-            _clearedTutorialIds.Add(tutorialId);
-            Log($"tutorial/clearTutorial OK: {label} (id={tutorialId})");
-        }
-        catch (NetworkManager.ApiErrorException ex) when (ex.ErrorCode == ErrorCode.TutorialClearTutorialAlreadyCleared)
-        {
-            _clearedTutorialIds.Add(tutorialId);
-            Log($"tutorial/clearTutorial already cleared: {label} (id={tutorialId})");
-        }
-        catch (NetworkManager.ApiErrorException ex) when (ex.ErrorCode == ErrorCode.TutorialClearTutorialInvalidTutorialId)
-        {
-            Log($"tutorial/clearTutorial skipped ({ex.ErrorCode}): {label} (id={tutorialId})");
+            ct.ThrowIfCancellationRequested();
+            try
+            {
+                await _nm.SendRequest<ClearTutorialRequest, ClearTutorialResponse>(new ClearTutorialRequest { ClearTutorialId = tutorialId });
+                SyncTutorialState(_nm.UserSyncData);
+                _clearedTutorialIds.Add(tutorialId);
+                Log($"tutorial/clearTutorial OK: {label} (id={tutorialId})");
+                return;
+            }
+            catch (NetworkManager.ApiErrorException ex) when (ex.ErrorCode == ErrorCode.TutorialClearTutorialAlreadyCleared)
+            {
+                _clearedTutorialIds.Add(tutorialId);
+                Log($"tutorial/clearTutorial already cleared: {label} (id={tutorialId})");
+                return;
+            }
+            catch (NetworkManager.ApiErrorException ex) when (ex.ErrorCode == ErrorCode.TutorialClearTutorialInvalidTutorialId)
+            {
+                Log($"tutorial/clearTutorial skipped ({ex.ErrorCode}): {label} (id={tutorialId})");
+                return;
+            }
+            catch (NetworkManager.ApiErrorException ex) when (ex.ErrorCode == ErrorCode.UncaughtException && attempt == 0)
+            {
+                Log($"tutorial/clearTutorial {label} (id={tutorialId}) returned {ex.ErrorCode}; waiting 2500ms and retrying once...");
+                await Task.Delay(2500, ct);
+            }
         }
     }
 

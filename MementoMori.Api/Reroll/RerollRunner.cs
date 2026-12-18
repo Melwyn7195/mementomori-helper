@@ -24,12 +24,6 @@ public partial class RerollRunner
 
     public async Task<int> RunAsync(RerollOptions options, CancellationToken cancellationToken)
     {
-        if (options.WasDelayClamped)
-        {
-            _logger.LogWarning("--delay-ms {Requested}ms is below minimum {Min}ms; clamped to {Min}ms.",
-                options.RequestedDelayMs, RerollOptions.MinimumAllowedDelayMs, options.DelayMs);
-        }
-
         if (CharacterTable.Count() == 0 || QuestTable.Count() == 0 || TimeServerTable.Count() == 0)
         {
             _logger.LogError("Master data tables are not loaded. Cannot start reroller.");
@@ -60,14 +54,15 @@ public partial class RerollRunner
         _logger.LogInformation("=== MementoMori Headless Reroller ===");
         _logger.LogInformation("WorldId={WorldId} (TimeServer={TimeServerName}, Countries=[{Countries}]), AppVersion={AppVersion}",
             options.WorldId, timeServer.Name, string.Join(",", timeServer.CountryCodeList ?? Array.Empty<string>()), _versionService.AppVersion);
-        _logger.LogInformation("DelayMs={DelayMs}ms (+0..{JitterMs}ms jitter), MaxAttempts={MaxAttempts}, Concurrency={Concurrency}, TestLink={TestLink}, Output={Output}",
-            options.DelayMs, options.JitterMs, options.MaxAttempts == 0 ? "Unlimited" : options.MaxAttempts.ToString(), options.Concurrency, options.TestLink, options.OutputPath ?? "(none)");
+        _logger.LogInformation("AuthBaseMinDelayMs={AuthDelayMs}ms (global across workers), GameApiDelayMs={DelayMs}ms (+0..{JitterMs}ms jitter), MaxAttempts={MaxAttempts}, Concurrency={Concurrency}, TestLink={TestLink}, Output={Output}",
+            RerollOptions.AuthBaseMinDelayMs, options.DelayMs, options.JitterMs, options.MaxAttempts == 0 ? "Unlimited" : options.MaxAttempts.ToString(), options.Concurrency, options.TestLink, options.OutputPath ?? "(none)");
         _logger.LogInformation("Target rule: {TargetRule}", targetRule.Describe());
         if (nearMissRule != null)
             _logger.LogInformation("Near-miss rule: {NearMissRule}", nearMissRule.Describe());
 
         var totalSw = Stopwatch.StartNew();
         using var stopOnHitCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        using var authBaseThrottle = new SharedRequestThrottle(RerollOptions.AuthBaseMinDelayMs, options.JitterMs);
         var results = new ConcurrentBag<RerollAttemptResult>();
         var nextAttempt = 0;
 
@@ -106,13 +101,13 @@ public partial class RerollRunner
                     enTexts);
 
                 var queryRates = attempt == 1;
-                var result = await session.RunAsync(attempt, authToken, options, targetRule, nearMissRule, queryRates, stopOnHitCts.Token);
+                var result = await session.RunAsync(attempt, authToken, options, targetRule, nearMissRule, queryRates, authBaseThrottle, stopOnHitCts.Token);
 
                 if (result.Linked && !string.IsNullOrEmpty(result.LinkPassword))
                 {
                     if (!result.LinkVerified)
                     {
-                        var comebackVerified = await VerifyComebackReadOnlyAsync(result.UserId, result.LinkPassword, authToken, options.DelayMs);
+                        var comebackVerified = await VerifyComebackReadOnlyAsync(result.UserId, result.LinkPassword, authToken, options.DelayMs, options.JitterMs, authBaseThrottle);
                         if (comebackVerified)
                         {
                             result = new RerollAttemptResult
@@ -170,7 +165,7 @@ public partial class RerollRunner
 
         totalSw.Stop();
         var ordered = results.OrderBy(r => r.AttemptNumber).ToList();
-        PrintSummary(ordered, totalSw.Elapsed);
+        PrintSummary(ordered, totalSw.Elapsed, authBaseThrottle.RequestCount);
 
         if (ordered.Count == 0) return 1;
         if (options.MaxAttempts == 1 && ordered.Any(r => !r.Success)) return 1;
@@ -186,13 +181,13 @@ public partial class RerollRunner
         return JObject.Parse(json)["_authToken"]?.Value<int>() ?? 0;
     }
 
-    private async Task<bool> VerifyComebackReadOnlyAsync(long userId, string password, int authToken, int delayMs)
+    private async Task<bool> VerifyComebackReadOnlyAsync(long userId, string password, int authToken, int delayMs, int jitterMs, SharedRequestThrottle authBaseThrottle)
     {
         try
         {
             await using var scope = _serviceProvider.CreateAsyncScope();
             var nm = scope.ServiceProvider.GetRequiredService<NetworkManager>();
-            nm.ConfigureRequestDelay(delayMs, 0);
+            nm.ConfigureRequestDelay(delayMs, jitterMs, authBaseThrottle);
 
             var tempUser = await nm.SendRequest<CreateUserRequest, CreateUserResponse>(new CreateUserRequest
             {
@@ -264,7 +259,7 @@ public partial class RerollRunner
         }
     }
 
-    private void PrintSummary(List<RerollAttemptResult> results, TimeSpan totalElapsed)
+    private void PrintSummary(List<RerollAttemptResult> results, TimeSpan totalElapsed, int authBaseRequestCount)
     {
         var succeeded = results.Count(r => r.Success);
         var failed = results.Count - succeeded;
@@ -273,7 +268,7 @@ public partial class RerollRunner
         Console.WriteLine();
         Console.WriteLine("=== Reroll Run Summary ===");
         Console.WriteLine($"Attempts: {results.Count} (Succeeded: {succeeded}, Failed: {failed})");
-        Console.WriteLine($"Total Wall-Clock Time: {totalElapsed.TotalSeconds:F2}s ({totalElapsed:mm\\:ss\\.ff}), Avg/Attempt: {avgSec:F2}s");
+        Console.WriteLine($"Total Wall-Clock Time: {totalElapsed.TotalSeconds:F2}s ({totalElapsed:mm\\:ss\\.ff}), Avg/Attempt: {avgSec:F2}s, AuthBaseRequests: {authBaseRequestCount}");
 
         foreach (var r in results)
         {

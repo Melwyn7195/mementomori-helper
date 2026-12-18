@@ -56,6 +56,9 @@ public partial class RerollRunner
             options.WorldId, timeServer.Name, string.Join(",", timeServer.CountryCodeList ?? Array.Empty<string>()), _versionService.AppVersion);
         _logger.LogInformation("AuthBaseMinDelayMs={AuthDelayMs}ms (global across workers), GameApiDelayMs={DelayMs}ms (+0..{JitterMs}ms jitter), MaxAttempts={MaxAttempts}, Concurrency={Concurrency}, TestLink={TestLink}, Output={Output}",
             RerollOptions.AuthBaseMinDelayMs, options.DelayMs, options.JitterMs, options.MaxAttempts == 0 ? "Unlimited" : options.MaxAttempts.ToString(), options.Concurrency, options.TestLink, options.OutputPath ?? "(none)");
+        _logger.LogInformation("CircuitBreaker: MaxConsecutive403={Max403}, MaxConsecutiveErrors={MaxErrors}",
+            options.MaxConsecutive403 == 0 ? "Disabled" : options.MaxConsecutive403.ToString(),
+            options.MaxConsecutiveErrors == 0 ? "Disabled" : options.MaxConsecutiveErrors.ToString());
         _logger.LogInformation("Target rule: {TargetRule}", targetRule.Describe());
         if (nearMissRule != null)
             _logger.LogInformation("Near-miss rule: {NearMissRule}", nearMissRule.Describe());
@@ -63,6 +66,7 @@ public partial class RerollRunner
         var totalSw = Stopwatch.StartNew();
         using var stopOnHitCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         using var authBaseThrottle = new SharedRequestThrottle(RerollOptions.AuthBaseMinDelayMs, options.JitterMs);
+        var circuitBreaker = new RerollCircuitBreaker(options.MaxConsecutive403, options.MaxConsecutiveErrors, stopOnHitCts, _logger);
         var results = new ConcurrentBag<RerollAttemptResult>();
         var nextAttempt = 0;
 
@@ -86,70 +90,94 @@ public partial class RerollRunner
 
             while (!stopOnHitCts.Token.IsCancellationRequested)
             {
-                var attempt = Interlocked.Increment(ref nextAttempt);
-                if (options.MaxAttempts > 0 && attempt > options.MaxAttempts)
+                var permit = await circuitBreaker.WaitBeforeAttemptAsync(workerIdx + 1, stopOnHitCts.Token);
+                if (!permit.CanProceed)
                 {
                     break;
                 }
 
-                await using var scope = _serviceProvider.CreateAsyncScope();
-                var nm = scope.ServiceProvider.GetRequiredService<NetworkManager>();
-                var session = new RerollSession(
-                    nm,
-                    _versionService,
-                    _loggerFactory.CreateLogger<RerollSession>(),
-                    enTexts);
-
-                var queryRates = attempt == 1;
-                var result = await session.RunAsync(attempt, authToken, options, targetRule, nearMissRule, queryRates, authBaseThrottle, stopOnHitCts.Token);
-
-                if (result.Linked && !string.IsNullOrEmpty(result.LinkPassword))
+                try
                 {
-                    if (!result.LinkVerified)
+                    var attempt = Interlocked.Increment(ref nextAttempt);
+                    if (options.MaxAttempts > 0 && attempt > options.MaxAttempts)
                     {
-                        var comebackVerified = await VerifyComebackReadOnlyAsync(result.UserId, result.LinkPassword, authToken, options.DelayMs, options.JitterMs, authBaseThrottle);
-                        if (comebackVerified)
+                        break;
+                    }
+
+                    await using var scope = _serviceProvider.CreateAsyncScope();
+                    var nm = scope.ServiceProvider.GetRequiredService<NetworkManager>();
+                    var session = new RerollSession(
+                        nm,
+                        _versionService,
+                        _loggerFactory.CreateLogger<RerollSession>(),
+                        enTexts);
+
+                    var queryRates = attempt == 1;
+                    var result = await session.RunAsync(attempt, authToken, options, targetRule, nearMissRule, queryRates, authBaseThrottle, stopOnHitCts.Token);
+
+                    if (result.Linked && !string.IsNullOrEmpty(result.LinkPassword))
+                    {
+                        if (!result.LinkVerified)
                         {
-                            result = new RerollAttemptResult
+                            var comebackVerified = await VerifyComebackReadOnlyAsync(result.UserId, result.LinkPassword, authToken, options.DelayMs, options.JitterMs, authBaseThrottle);
+                            if (comebackVerified)
                             {
-                                AttemptNumber = result.AttemptNumber,
-                                Success = result.Success,
-                                Error = result.Error,
-                                MatchType = result.MatchType,
-                                WorldId = result.WorldId,
-                                UserId = result.UserId,
-                                PlayerId = result.PlayerId,
-                                ClientKey = result.ClientKey,
-                                LinkPassword = result.LinkPassword,
-                                Linked = result.Linked,
-                                LinkVerified = true,
-                                Elapsed = result.Elapsed,
-                                HttpRequestCount = result.HttpRequestCount,
-                                TutorialGachaPulls = result.TutorialGachaPulls,
-                                PlatinumGachaPulls = result.PlatinumGachaPulls,
-                                CharacterCounts = result.CharacterCounts,
-                                TargetSummaries = result.TargetSummaries,
-                                PulledSrs = result.PulledSrs,
-                                PlatinumRates = result.PlatinumRates,
-                                ResourcesBeforePlatinum = result.ResourcesBeforePlatinum,
-                                ResourcesAfterPlatinum = result.ResourcesAfterPlatinum
-                            };
+                                result = new RerollAttemptResult
+                                {
+                                    AttemptNumber = result.AttemptNumber,
+                                    Success = result.Success,
+                                    Error = result.Error,
+                                    HttpStatusCode = result.HttpStatusCode,
+                                    RetryAfter = result.RetryAfter,
+                                    MatchType = result.MatchType,
+                                    WorldId = result.WorldId,
+                                    UserId = result.UserId,
+                                    PlayerId = result.PlayerId,
+                                    ClientKey = result.ClientKey,
+                                    LinkPassword = result.LinkPassword,
+                                    Linked = result.Linked,
+                                    LinkVerified = true,
+                                    Elapsed = result.Elapsed,
+                                    HttpRequestCount = result.HttpRequestCount,
+                                    TutorialGachaPulls = result.TutorialGachaPulls,
+                                    PlatinumGachaPulls = result.PlatinumGachaPulls,
+                                    CharacterCounts = result.CharacterCounts,
+                                    TargetSummaries = result.TargetSummaries,
+                                    PulledSrs = result.PulledSrs,
+                                    PlatinumRates = result.PlatinumRates,
+                                    ResourcesBeforePlatinum = result.ResourcesBeforePlatinum,
+                                    ResourcesAfterPlatinum = result.ResourcesAfterPlatinum
+                                };
+                            }
+                        }
+
+                        if (!string.IsNullOrWhiteSpace(options.OutputPath))
+                        {
+                            await AppendOutputJsonLineAsync(options.OutputPath, result);
                         }
                     }
 
-                    if (!string.IsNullOrWhiteSpace(options.OutputPath))
+                    results.Add(result);
+                    circuitBreaker.RecordResult(result, permit.IsProbe);
+
+                    if (result.MatchType == RerollMatchType.Target)
                     {
-                        await AppendOutputJsonLineAsync(options.OutputPath, result);
+                        _logger.LogInformation("TARGET HIT on attempt #{Attempt} (worker #{Worker})! Stopping remaining workers.", attempt, workerIdx + 1);
+                        stopOnHitCts.Cancel();
+                        break;
+                    }
+
+                    if (circuitBreaker.IsTripped)
+                    {
+                        break;
                     }
                 }
-
-                results.Add(result);
-
-                if (result.MatchType == RerollMatchType.Target)
+                finally
                 {
-                    _logger.LogInformation("TARGET HIT on attempt #{Attempt} (worker #{Worker})! Stopping remaining workers.", attempt, workerIdx + 1);
-                    stopOnHitCts.Cancel();
-                    break;
+                    if (permit.IsProbe)
+                    {
+                        circuitBreaker.ReleaseProbeIfHeld();
+                    }
                 }
             }
         }, CancellationToken.None)).ToList();
@@ -160,13 +188,14 @@ public partial class RerollRunner
         }
         catch (OperationCanceledException)
         {
-            // Expected on Ctrl+C or TargetHit cancellation
+            // Expected on Ctrl+C, TargetHit, or CircuitBreaker cancellation
         }
 
         totalSw.Stop();
         var ordered = results.OrderBy(r => r.AttemptNumber).ToList();
-        PrintSummary(ordered, totalSw.Elapsed, authBaseThrottle.RequestCount);
+        PrintSummary(ordered, totalSw.Elapsed, authBaseThrottle.RequestCount, circuitBreaker.TripReason);
 
+        if (circuitBreaker.IsTripped) return 2;
         if (ordered.Count == 0) return 1;
         if (options.MaxAttempts == 1 && ordered.Any(r => !r.Success)) return 1;
         if (ordered.All(r => !r.Success)) return 1;
@@ -259,7 +288,7 @@ public partial class RerollRunner
         }
     }
 
-    private void PrintSummary(List<RerollAttemptResult> results, TimeSpan totalElapsed, int authBaseRequestCount)
+    private void PrintSummary(List<RerollAttemptResult> results, TimeSpan totalElapsed, int authBaseRequestCount, string? tripReason)
     {
         var succeeded = results.Count(r => r.Success);
         var failed = results.Count - succeeded;
@@ -269,6 +298,10 @@ public partial class RerollRunner
         Console.WriteLine("=== Reroll Run Summary ===");
         Console.WriteLine($"Attempts: {results.Count} (Succeeded: {succeeded}, Failed: {failed})");
         Console.WriteLine($"Total Wall-Clock Time: {totalElapsed.TotalSeconds:F2}s ({totalElapsed:mm\\:ss\\.ff}), Avg/Attempt: {avgSec:F2}s, AuthBaseRequests: {authBaseRequestCount}");
+        if (!string.IsNullOrWhiteSpace(tripReason))
+        {
+            Console.WriteLine($"Circuit Breaker Tripped: {tripReason}");
+        }
 
         foreach (var r in results)
         {

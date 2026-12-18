@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Net;
 using System.Reflection;
 using System.Text.RegularExpressions;
 using MementoMori.Ortega.Share;
@@ -324,8 +325,31 @@ public partial class NetworkManager : IDisposable
 
                 if (!response.IsSuccessStatusCode)
                 {
-                    _logger.LogError("HTTP Error: {StatusCode}", response.StatusCode);
-                    throw new InvalidOperationException($"HTTP request failed: {response.StatusCode}");
+                    TimeSpan? retryAfter = null;
+                    var ra = response.Headers.RetryAfter;
+                    if (ra != null)
+                    {
+                        if (ra.Delta is { TotalMilliseconds: > 0 } delta)
+                        {
+                            retryAfter = delta;
+                        }
+                        else if (ra.Date is { } date)
+                        {
+                            var delay = date - DateTimeOffset.UtcNow;
+                            if (delay > TimeSpan.Zero)
+                            {
+                                retryAfter = delay;
+                            }
+                        }
+                    }
+
+                    _logger.LogError(
+                        "HTTP Error {StatusCodeInt} ({StatusCode}) at {Uri}{RetryAfter}",
+                        (int)response.StatusCode,
+                        response.StatusCode,
+                        uri,
+                        retryAfter.HasValue ? $", Retry-After={retryAfter.Value.TotalSeconds:F0}s" : string.Empty);
+                    throw new HttpStatusException(response.StatusCode, uri, retryAfter);
                 }
 
                 // 检查 Ortega 状态码
@@ -406,6 +430,24 @@ public partial class NetworkManager : IDisposable
         finally
         {
             _requestSemaphore.Release();
+        }
+    }
+
+    /// <summary>
+    /// HTTP 状态码异常
+    /// </summary>
+    public class HttpStatusException : InvalidOperationException
+    {
+        public HttpStatusCode StatusCode { get; }
+        public Uri RequestUri { get; }
+        public TimeSpan? RetryAfter { get; }
+
+        public HttpStatusException(HttpStatusCode statusCode, Uri requestUri, TimeSpan? retryAfter = null)
+            : base($"HTTP request failed: {(int)statusCode} {statusCode} at {requestUri}")
+        {
+            StatusCode = statusCode;
+            RequestUri = requestUri;
+            RetryAfter = retryAfter;
         }
     }
 

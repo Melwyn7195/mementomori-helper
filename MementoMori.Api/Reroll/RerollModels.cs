@@ -1,3 +1,4 @@
+using System.Net;
 using System.Text;
 
 namespace MementoMori.Api.Reroll;
@@ -104,6 +105,9 @@ public sealed class RerollAttemptResult
     public int AttemptNumber { get; init; }
     public bool Success { get; init; }
     public string? Error { get; init; }
+    public HttpStatusCode? HttpStatusCode { get; init; }
+    public TimeSpan? RetryAfter { get; init; }
+    public bool IsRateLimited => HttpStatusCode is System.Net.HttpStatusCode.Forbidden or System.Net.HttpStatusCode.TooManyRequests;
     public RerollMatchType MatchType { get; init; }
     public long WorldId { get; init; }
     public long UserId { get; init; }

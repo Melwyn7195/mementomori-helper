@@ -20,12 +20,13 @@
 
 ### Modified / Added in `MementoMori.Api/`
 - `Infrastructure/MeMoriHttpClientHandler.cs`: Added `SharedRequestThrottle` for global `AUTH_BASE` (`AuthBaseUri`) `>= 2500ms` throttling shared across concurrent workers, while keeping per-handler `MinRequestDelayMs` + `RequestDelayJitterMs` (`0ms` default, no floor) for game-API requests and `RequestCount` tracking inside `_semaphoreSlim`.
-- `Infrastructure/NetworkManager.cs`: Added `ConfigureRequestDelay(int minDelayMs, int jitterMs = 0, SharedRequestThrottle? authBaseThrottle = null)` and disabled `Game:AutoRequestDelay` fallback when explicitly configured.
+- `Infrastructure/NetworkManager.cs`: Added `ConfigureRequestDelay(int minDelayMs, int jitterMs = 0, SharedRequestThrottle? authBaseThrottle = null)`, disabled `Game:AutoRequestDelay` fallback when explicitly configured, and added `HttpStatusException` (capturing `StatusCode`, `RequestUri`, and `RetryAfter` on non-success HTTP responses).
 - `Program.cs`: Early `--reroll` CLI dispatch after `MasterDataService.SyncMasterDataAsync()` (forces `enUS` text resources, skips Kestrel/Quartz/`AutoLoginService`/`RewardTracker`, exits cleanly with status code).
-- `Reroll/RerollModels.cs`: Rule, attempt result, live rate summary, `GachaTicketBalance`, `PullResourceSnapshot`, and JSONL output models.
-- `Reroll/RerollOptions.cs`: CLI parser (`--world`, `--delay-ms` defaulting to `0` with no floor, `--jitter-ms`, `--target`, `--near-miss`, `--max-attempts`, `--concurrency`, `--test-link`, `--output`, `--help`) + dynamic character name resolution against `CharacterTable` & English `TextResourceTable`.
-- `Reroll/RerollSession.cs`: Full 13-step guest flow (stages `1-1`..`2-1`, `battle/auto` + `battle/nextQuest`, `tutorial/openContent`, `tutorial/clearTutorial` with `FooterGacha` post-`GiveGachaTicket` pacing & `UncaughtException` single retry, Town 1 & Town 2 `quest/mapBuilding`, Illya Lv2 + gear equip + Iris Lv11 + Illya memory story + Rosalie Lv11, Tutorial 10x Gacha `case=19`, Missions, `user/getMypage`, Presents, Monthly Login Bonus — `LimitedLoginBonus` intentionally skipped, BEFORE/AFTER resource snapshots, Platinum Gacha `case=20 -> case=1` tickets-only with `allowDiamonds: false` + `gacha/getLotteryItemList`, duplicate counting across roster/draws/shards, and `auth/createAccessToken` + `auth/addSnsAccount`).
-- `Reroll/RerollRunner.cs`: Multi-worker runner (`--concurrency N` with isolated DI scope, transient `NetworkManager`, unique `OrtegaUuid`, and shared global `>= 2500ms` `AUTH_BASE` throttle across workers and comeback verification), staggered worker start, shared stop-on-target-hit cancellation, thread-safe JSONL output append, and summary printer.
+- `Reroll/RerollModels.cs`: Rule, attempt result (including `HttpStatusCode`, `RetryAfter`, and `IsRateLimited`), live rate summary, `GachaTicketBalance`, `PullResourceSnapshot`, and JSONL output models.
+- `Reroll/RerollOptions.cs`: CLI parser (`--world`, `--delay-ms` defaulting to `0` with no floor, `--jitter-ms`, `--target`, `--near-miss`, `--max-attempts`, `--concurrency`, `--max-consecutive-403` defaulting to `5`, `--max-consecutive-errors` defaulting to `10`, `--test-link`, `--output`, `--help`) + dynamic character name resolution against `CharacterTable` & English `TextResourceTable`.
+- `Reroll/RerollSession.cs`: Full 13-step guest flow (stages `1-1`..`2-1`, `battle/auto` + `battle/nextQuest`, `tutorial/openContent`, `tutorial/clearTutorial` with `FooterGacha` post-`GiveGachaTicket` pacing & `UncaughtException` single retry, Town 1 & Town 2 `quest/mapBuilding`, Illya Lv2 + gear equip + Iris Lv11 + Illya memory story + Rosalie Lv11, Tutorial 10x Gacha `case=19`, Missions, `user/getMypage`, Presents, Monthly Login Bonus — `LimitedLoginBonus` intentionally skipped, BEFORE/AFTER resource snapshots, Platinum Gacha `case=20 -> case=1` tickets-only with `allowDiamonds: false` + `gacha/getLotteryItemList`, duplicate counting across roster/draws/shards, and `auth/createAccessToken` + `auth/addSnsAccount`), plus `HttpStatusException` capture in `RunAsync`.
+- `Reroll/RerollCircuitBreaker.cs`: Thread-safe shared circuit breaker coordinating 403/429 cooldowns, single-worker half-open probes, general-error backoff, and hard-trip cancellation.
+- `Reroll/RerollRunner.cs`: Multi-worker runner (`--concurrency N` with isolated DI scope, transient `NetworkManager`, unique `OrtegaUuid`, and shared global `>= 2500ms` `AUTH_BASE` throttle across workers and comeback verification), staggered worker start, `RerollCircuitBreaker` integration (exit code `2` on trip), shared stop-on-target-hit cancellation, thread-safe JSONL output append, and summary printer.
 
 ---
 
@@ -70,14 +71,24 @@ dotnet run --project MementoMori.Api --no-build -- \
   --reroll --world 5012 --max-attempts 1 --test-link
 ```
 
-### Launch 3-concurrent-worker hunt locally
+### Launch rate-limit-safe concurrent hunt locally (recommended pacing)
 ```bash
 dotnet run --project MementoMori.Api --no-build -- \
-  --reroll --world 5012 --concurrency 3 \
+  --reroll --world 5012 --concurrency 2 --delay-ms 400 \
   --target "Florence:3,Merlyn:1" \
   --near-miss "Florence:1,Merlyn:1|Florence:2" \
   --output reroll-hits.jsonl
 ```
+
+### Rate-Limit (HTTP 403/429) Backoff & Shared Circuit Breaker
+- **Recommended pacing**: Use `--concurrency 2 --delay-ms 400` (with the global `>= 2500ms` `AUTH_BASE` cap) to reduce WAF/rate-limit pressure on `prd1-eu1-api.mememori-boi.com`.
+- **403/429 wave backoff schedule**: Concurrent non-probe 403/429 failures during an already-active pause are deduplicated into a single wave (extending only if a larger `Retry-After` is returned). Each wave pauses all workers for `120s` -> `300s` -> `600s` -> `900s` cap (`+0..15s` jitter), or `Retry-After` up to `1800s`.
+- **Half-open single probe**: When a cooldown expires while `waves > 0`, only one worker is admitted through a `TaskCompletionSource` probe gate while sibling workers wait. A probe success resets counters and closes the breaker (waking waiters with a small stagger); another 403/429 escalates to the next wave cooldown.
+- **General error backoff**: Non-cancelled non-403/429 failures apply a short shared backoff (`5s` -> `15s` -> `60s`) before hard-tripping.
+- **Abort flags & exit code**:
+  - `--max-consecutive-403 <int>` (default `5`, `>= 0`; `0` disables abort)
+  - `--max-consecutive-errors <int>` (default `10`, `>= 0`; `0` disables abort)
+  - When either threshold trips, the runner cancels active workers, prints `Circuit Breaker Tripped: <reason>` in the summary, and exits with code `2`.
 
 ### Notes for Optional Follow-up
 - `LimitedLoginBonus` claiming is intentionally skipped in `ClaimLoginBonusesAsync` so event-only `Ticket of The Cinders` (`GachaTicket(15)`) for banner `case=51001` are not claimed during Platinum Gacha rerolls (`BEFORE` -> `AFTER` tickets stay `GachaTicket(2) 'Ticket of The Cursed' x23 -> x0`, `Total=23 -> 0`).

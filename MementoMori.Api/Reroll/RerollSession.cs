@@ -397,12 +397,15 @@ public sealed class RerollSession
         catch (Exception ex)
         {
             sw.Stop();
+            var httpEx = ex as NetworkManager.HttpStatusException ?? ex.InnerException as NetworkManager.HttpStatusException;
             _logger.LogError(ex, "{Prefix} Attempt failed at {Elapsed:F1}s: {Message}", _logPrefix, sw.Elapsed.TotalSeconds, ex.Message);
             return new RerollAttemptResult
             {
                 AttemptNumber = attemptNumber,
                 Success = false,
                 Error = ex.Message,
+                HttpStatusCode = httpEx?.StatusCode,
+                RetryAfter = httpEx?.RetryAfter,
                 WorldId = options.WorldId,
                 UserId = userId,
                 PlayerId = playerId,

@@ -8,6 +8,8 @@ public sealed class RerollOptions
     public const int DefaultDelayMs = 0;
     public const long DefaultWorldId = 5012;
     public const string DefaultTargetSpec = "Florence:3,Merlyn:1";
+    public const int DefaultMaxConsecutive403 = 5;
+    public const int DefaultMaxConsecutiveErrors = 10;
 
     public long WorldId { get; private set; } = DefaultWorldId;
     public int DelayMs { get; private set; } = DefaultDelayMs;
@@ -16,6 +18,8 @@ public sealed class RerollOptions
     public string? NearMissSpec { get; private set; }
     public int MaxAttempts { get; private set; }
     public int Concurrency { get; private set; } = 1;
+    public int MaxConsecutive403 { get; private set; } = DefaultMaxConsecutive403;
+    public int MaxConsecutiveErrors { get; private set; } = DefaultMaxConsecutiveErrors;
     public bool TestLink { get; private set; }
     public string? OutputPath { get; private set; }
     public bool ShowHelp { get; private set; }
@@ -88,6 +92,16 @@ public sealed class RerollOptions
                     if (opts.Concurrency < 1)
                         throw new ArgumentException("--concurrency must be >= 1");
                     break;
+                case "--max-consecutive-403":
+                    opts.MaxConsecutive403 = ParseInt(key, ReadValue());
+                    if (opts.MaxConsecutive403 < 0)
+                        throw new ArgumentException("--max-consecutive-403 must be >= 0");
+                    break;
+                case "--max-consecutive-errors":
+                    opts.MaxConsecutiveErrors = ParseInt(key, ReadValue());
+                    if (opts.MaxConsecutiveErrors < 0)
+                        throw new ArgumentException("--max-consecutive-errors must be >= 0");
+                    break;
                 case "--test-link":
                     opts.TestLink = inlineValue == null || bool.Parse(inlineValue);
                     break;
@@ -109,16 +123,18 @@ public sealed class RerollOptions
         Usage: MementoMori.Api --reroll [options]
 
         Options:
-          --world <long>         Target world ID (default: 5012)
-          --delay-ms <int>       Min delay in ms between game-API HTTP requests per session (default: 0, no floor; AUTH_BASE is globally capped at >=2500ms)
-          --jitter-ms <int>      Optional random jitter ms added on top of request delays (default: 0)
-          --target <spec>        Target rule, e.g. "Florence:3,Merlyn:1" (supports '|' OR clauses)
-          --near-miss <spec>     Optional near-miss rule to also link & save, e.g. "Florence:1,Merlyn:1|Florence:2"
-          --max-attempts <int>   Max guest attempts across all workers (0 = unlimited until target hit, default: 0)
-          --concurrency <int>    Parallel independent guest sessions (default: 1)
-          --test-link            Also link via auth/addSnsAccount on attempt even if target was not hit
-          --output <path>        Append matched/linked accounts to JSONL file
-          --help, -h             Show this help and exit
+          --world <long>                 Target world ID (default: 5012)
+          --delay-ms <int>               Min delay in ms between game-API HTTP requests per session (default: 0, no floor; AUTH_BASE is globally capped at >=2500ms)
+          --jitter-ms <int>              Optional random jitter ms added on top of request delays (default: 0)
+          --target <spec>                Target rule, e.g. "Florence:3,Merlyn:1" (supports '|' OR clauses)
+          --near-miss <spec>             Optional near-miss rule to also link & save, e.g. "Florence:1,Merlyn:1|Florence:2"
+          --max-attempts <int>           Max guest attempts across all workers (0 = unlimited until target hit, default: 0)
+          --concurrency <int>            Parallel independent guest sessions (default: 1)
+          --max-consecutive-403 <int>    Consecutive 403/429 backoff waves before aborting (0 = disable abort, default: 5)
+          --max-consecutive-errors <int> Consecutive failed attempts before aborting (0 = disable abort, default: 10)
+          --test-link                    Also link via auth/addSnsAccount on attempt even if target was not hit
+          --output <path>                Append matched/linked accounts to JSONL file
+          --help, -h                     Show this help and exit
         """;
 
     public static TargetRule ParseTargetRule(string spec, IReadOnlyDictionary<string, string>? enTexts = null)

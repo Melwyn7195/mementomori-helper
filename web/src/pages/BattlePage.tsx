@@ -452,7 +452,7 @@ export function BattlePage() {
                                 <Shield className="h-4 w-4 text-red-600" />
                                 <div className="flex-1">
                                     <div className="text-sm font-semibold">
-                                        {nextQuest ? `${nextQuest.chapterId}-${nextQuest.id % 100 || 100}` : t('BATTLE_ALL_CLEARED')}
+                                        {nextQuest ? (nextQuest.memo || t('BATTLE_STAGE', [nextQuest.id])) : t('BATTLE_ALL_CLEARED')}
                                     </div>
                                     <div className="text-xs text-muted-foreground">
                                         {t('CAVE_RECOMMENDED_POWER', [nextQuest?.baseBattlePower.toLocaleString() || '--'])}

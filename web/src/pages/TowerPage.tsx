@@ -590,10 +590,7 @@ export function TowerPage() {
                                             <Button
                                                 className="w-full"
                                                 onClick={() => {
-                                                    const nextQuest = towerQuestsOfType.find(q => q.floor === currentFloor + 1);
-                                                    if (nextQuest) {
-                                                        handleChallenge(type, nextQuest.id);
-                                                    }
+                                                    handleChallenge(type, currentFloor + 1);
                                                 }}
                                             >
                                                 <ChevronUp className="mr-2 h-4 w-4" />

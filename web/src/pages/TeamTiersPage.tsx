@@ -5,12 +5,13 @@ import { Badge } from '@/components/ui/badge';
 import { Input } from '@/components/ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from '@/components/ui/alert-dialog';
-import { KeyRound, Loader2, RefreshCcw, Search } from 'lucide-react';
+import { KeyRound, Loader2, Pencil, RefreshCcw, Search } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { useAccountStore } from '@/store/accountStore';
 import { useToast } from '@/hooks/use-toast';
 import { useTranslation } from '@/hooks/useTranslation';
 import { CharacterIcon } from '@/components/character/CharacterIcon';
+import { TeamFormationDialog } from '@/components/team/TeamFormationDialog';
 import { autopilotApi, toCharacterInfo, TIERS, type BannerAdvice, type TamamoStageTeams, type TamamoTeam, type TierRow } from '@/api/autopilot-service';
 import { BASE_PATH } from '@/lib/base-path';
 
@@ -116,6 +117,7 @@ export function TeamTiersPage() {
     };
 
     const [applying, setApplying] = useState(false);
+    const [editTeamOpen, setEditTeamOpen] = useState(false);
     const applyRecommended = async () => {
         if (!userId) return;
         setApplying(true);
@@ -261,7 +263,13 @@ export function TeamTiersPage() {
                     </CardHeader>
                     <CardContent className="space-y-4">
                         <div className="space-y-2">
-                            <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">{t('TT_CURRENT_TEAM')}</p>
+                            <div className="flex items-center justify-between gap-2">
+                                <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">{t('TT_CURRENT_TEAM')}</p>
+                                <Button size="sm" variant="outline" onClick={() => setEditTeamOpen(true)}>
+                                    <Pencil className="mr-1.5 h-3.5 w-3.5" />
+                                    {t('TT_EDIT_TEAM')}
+                                </Button>
+                            </div>
                             <TeamList list={team} />
                         </div>
                         <div className="space-y-2">
@@ -385,6 +393,13 @@ export function TeamTiersPage() {
                     </AlertDialogFooter>
                 </AlertDialogContent>
             </AlertDialog>
+
+            <TeamFormationDialog
+                open={editTeamOpen}
+                onOpenChange={setEditTeamOpen}
+                rows={rows}
+                onSaved={load}
+            />
         </div>
     );
 }

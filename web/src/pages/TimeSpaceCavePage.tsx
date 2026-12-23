@@ -41,6 +41,7 @@ import {
     ElementType,
     CharacterRarityFlags,
     DungeonBattleGridState,
+    DungeonBattleDifficultyType,
     UserCharacterInfo,
     BattleFieldCharacterGroupType
 } from '@/api/generated';
@@ -222,11 +223,53 @@ export function TimeSpaceCavePage() {
                     break;
             }
 
-            // 刷新数据
+    // 刷新数据
             await loadData();
             setCurrentGridAction(null);
         } catch (err) {
             console.error('Action failed:', err);
+        } finally {
+            setIsActionSubmitting(false);
+        }
+    };
+
+    const handleClaimLayerReward = async () => {
+        if (!battleInfo?.currentDungeonBattleLayer) return;
+        setIsActionSubmitting(true);
+        try {
+            await ortegaApi.dungeonBattle.rewardClearLayer({
+                clearedLayer: battleInfo.currentDungeonBattleLayer.layerCount,
+                currentTermId: battleInfo.currentTermId,
+                dungeonBattleDifficultyType: battleInfo.currentDungeonBattleLayer.dungeonDifficultyType
+            });
+            await loadData();
+        } catch (err) {
+            console.error('Failed to claim layer reward:', err);
+        } finally {
+            setIsActionSubmitting(false);
+        }
+    };
+
+    const handleProceedLayer = async (difficulty: DungeonBattleDifficultyType) => {
+        if (!battleInfo?.currentDungeonBattleLayer) return;
+        setIsActionSubmitting(true);
+        try {
+            const layer = battleInfo.currentDungeonBattleLayer;
+            const claimed = (battleInfo.userDungeonDtoInfo?.doneRewardClearLayers || []).includes(layer.layerCount);
+            if (!claimed) {
+                await ortegaApi.dungeonBattle.rewardClearLayer({
+                    clearedLayer: layer.layerCount,
+                    currentTermId: battleInfo.currentTermId,
+                    dungeonBattleDifficultyType: layer.dungeonDifficultyType
+                });
+            }
+            await ortegaApi.dungeonBattle.proceedLayer({
+                currentTermId: battleInfo.currentTermId,
+                dungeonDifficultyType: difficulty
+            });
+            await loadData();
+        } catch (err) {
+            console.error('Failed to proceed to next layer:', err);
         } finally {
             setIsActionSubmitting(false);
         }
@@ -652,6 +695,63 @@ export function TimeSpaceCavePage() {
                                 {t('CAVE_AVAILABLE_ENCOUNTERS_DESC')}
                             </CardDescription>
                         </CardHeader>
+
+                        {(() => {
+                            const currentLayer = battleInfo.currentDungeonBattleLayer?.layerCount || 0;
+                            const maxY = platformChoices.length > 0 ? Math.max(...platformChoices.map(p => p.y)) : -1;
+                            const currentGrid = platformChoices.find(p => p.guid === battleInfo.userDungeonDtoInfo?.currentGridGuid);
+                            const isLayerBossCleared = currentGrid != null && currentGrid.y === maxY && battleInfo.userDungeonDtoInfo?.currentGridState === DungeonBattleGridState.Done;
+                            const hasClaimedLayerReward = (battleInfo.userDungeonDtoInfo?.doneRewardClearLayers || []).includes(currentLayer);
+
+                            if (!isLayerBossCleared) return null;
+
+                            return (
+                                <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-primary/40 bg-primary/5 p-4">
+                                    <div className="space-y-0.5">
+                                        <p className="text-sm font-semibold">{t('CAVE_LAYER_CLEARED', [currentLayer])}</p>
+                                        <p className="text-xs text-muted-foreground">
+                                            {currentLayer >= 3 ? t('CAVE_ALL_LAYERS_CLEARED') : t('CAVE_PROCEED_DESC', [currentLayer + 1])}
+                                        </p>
+                                    </div>
+                                    <div className="flex flex-wrap items-center gap-2">
+                                        {!hasClaimedLayerReward && (
+                                            <Button
+                                                size="sm"
+                                                variant="outline"
+                                                disabled={isActionSubmitting}
+                                                onClick={handleClaimLayerReward}
+                                            >
+                                                {isActionSubmitting && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+                                                {t('CAVE_CLAIM_LAYER_REWARD')}
+                                            </Button>
+                                        )}
+                                        {currentLayer < 3 && (
+                                            <>
+                                                <Button
+                                                    size="sm"
+                                                    disabled={isActionSubmitting}
+                                                    onClick={() => handleProceedLayer(DungeonBattleDifficultyType.Normal)}
+                                                >
+                                                    {isActionSubmitting && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+                                                    {t('CAVE_PROCEED_NORMAL', [currentLayer + 1])}
+                                                </Button>
+                                                {currentLayer === 2 && (
+                                                    <Button
+                                                        size="sm"
+                                                        variant="destructive"
+                                                        disabled={isActionSubmitting}
+                                                        onClick={() => handleProceedLayer(DungeonBattleDifficultyType.Hard)}
+                                                    >
+                                                        {isActionSubmitting && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+                                                        {t('CAVE_PROCEED_HARD', [currentLayer + 1])}
+                                                    </Button>
+                                                )}
+                                            </>
+                                        )}
+                                    </div>
+                                </div>
+                            );
+                        })()}
 
                         {platformChoices.length > 0 ? (
                             <div className="bg-gradient-to-b from-secondary/10 to-secondary/5 p-8 rounded-lg relative">

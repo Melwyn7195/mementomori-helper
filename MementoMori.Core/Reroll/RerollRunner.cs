@@ -22,7 +22,7 @@ public partial class RerollRunner
 
     private readonly SemaphoreSlim _outputLock = new(1, 1);
 
-    public async Task<int> RunAsync(RerollOptions options, CancellationToken cancellationToken)
+    public async Task<int> RunAsync(RerollOptions options, CancellationToken cancellationToken, Action<RerollAttemptResult>? onAttemptCompleted = null)
     {
         if (CharacterTable.Count() == 0 || QuestTable.Count() == 0 || TimeServerTable.Count() == 0)
         {
@@ -158,6 +158,7 @@ public partial class RerollRunner
                     }
 
                     results.Add(result);
+                    onAttemptCompleted?.Invoke(result);
                     circuitBreaker.RecordResult(result, permit.IsProbe);
 
                     if (result.MatchType == RerollMatchType.Target)

@@ -24,6 +24,43 @@ public sealed class RerollOptions
     public string? OutputPath { get; private set; }
     public bool ShowHelp { get; private set; }
 
+    public static RerollOptions Create(
+        long worldId = DefaultWorldId,
+        int delayMs = DefaultDelayMs,
+        int jitterMs = 0,
+        string targetSpec = DefaultTargetSpec,
+        string? nearMissSpec = null,
+        int maxAttempts = 0,
+        int concurrency = 1,
+        int maxConsecutive403 = DefaultMaxConsecutive403,
+        int maxConsecutiveErrors = DefaultMaxConsecutiveErrors,
+        bool testLink = false,
+        string? outputPath = null)
+    {
+        if (worldId <= 0) throw new ArgumentException("WorldId must be positive");
+        if (delayMs < 0) throw new ArgumentException("DelayMs must be >= 0");
+        if (string.IsNullOrWhiteSpace(targetSpec)) throw new ArgumentException("TargetSpec cannot be empty");
+        if (maxAttempts < 0) throw new ArgumentException("MaxAttempts must be >= 0");
+        if (concurrency < 1) throw new ArgumentException("Concurrency must be >= 1");
+        if (maxConsecutive403 < 0) throw new ArgumentException("MaxConsecutive403 must be >= 0");
+        if (maxConsecutiveErrors < 0) throw new ArgumentException("MaxConsecutiveErrors must be >= 0");
+
+        return new RerollOptions
+        {
+            WorldId = worldId,
+            DelayMs = delayMs,
+            JitterMs = Math.Max(0, jitterMs),
+            TargetSpec = targetSpec.Trim(),
+            NearMissSpec = string.IsNullOrWhiteSpace(nearMissSpec) ? null : nearMissSpec.Trim(),
+            MaxAttempts = maxAttempts,
+            Concurrency = concurrency,
+            MaxConsecutive403 = maxConsecutive403,
+            MaxConsecutiveErrors = maxConsecutiveErrors,
+            TestLink = testLink,
+            OutputPath = string.IsNullOrWhiteSpace(outputPath) ? null : outputPath.Trim()
+        };
+    }
+
     public static RerollOptions Parse(string[] args)
     {
         var opts = new RerollOptions();

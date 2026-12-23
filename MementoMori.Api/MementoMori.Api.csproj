@@ -32,6 +32,7 @@
 
   <ItemGroup>
     <!-- Only reference necessary shared projects -->
+    <ProjectReference Include="..\MementoMori.Core\MementoMori.Core.csproj" />
     <ProjectReference Include="..\MementoMori.Ortega\MementoMori.Ortega.csproj" />
     <ProjectReference Include="..\MementoMori.Common\MementoMori.Common.csproj" />
   </ItemGroup>

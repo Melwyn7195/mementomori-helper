@@ -19,6 +19,8 @@ public partial class MasterDataService : BackgroundService
     private readonly string _masterPath = "Master";
     private HttpClient _unityHttpClient;
 
+    public static event Action? MastersUpdated;
+
     [AutoConstructorInitializer]
     private void Initialize()
     {
@@ -126,7 +128,7 @@ public partial class MasterDataService : BackgroundService
             Masters.LoadAllMasters();
 
             // 语言包可能刚被覆盖, 让本地化缓存下次请求重新读文件
-            if (updatedCount > 0) LocalizationService.Invalidate();
+            if (updatedCount > 0) MastersUpdated?.Invoke();
         }
         catch (Exception ex)
         {

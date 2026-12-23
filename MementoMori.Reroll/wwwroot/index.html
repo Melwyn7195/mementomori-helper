@@ -1,0 +1,197 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>MementoMori Reroll</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div class="container">
+    <header class="topbar">
+      <div>
+        <h1>MementoMori Reroll</h1>
+        <p class="subtitle">Standalone Guest Account Reroller</p>
+      </div>
+      <div class="badges">
+        <span id="masterBadge" class="badge badge-warn">Master Data: Syncing...</span>
+        <span id="runBadge" class="badge badge-idle">Idle</span>
+      </div>
+    </header>
+
+    <div id="errorBanner" class="banner banner-error hidden"></div>
+
+    <div class="grid">
+      <section class="card config-card">
+        <div class="card-header">
+          <h2>Configuration</h2>
+          <div class="actions">
+            <button id="startBtn" class="btn btn-primary" disabled>Start Reroll</button>
+            <button id="stopBtn" class="btn btn-danger" disabled>Stop</button>
+          </div>
+        </div>
+
+        <form id="configForm" class="form-grid">
+          <label class="field">
+            <span>World ID</span>
+            <input id="worldId" type="number" value="5012" min="1" required />
+            <small id="worldHint" class="hint">e.g. 5012 (Global)</small>
+          </label>
+
+          <label class="field">
+            <span>Concurrency</span>
+            <input id="concurrency" type="number" value="1" min="1" max="32" required />
+            <small class="hint">Parallel guest sessions</small>
+          </label>
+
+          <label class="field field-wide">
+            <span>Target Rule <small class="hint-inline">(comma = AND, <code>|</code> = OR, e.g. <code>Florence:3,Merlyn:1|Cordie:2</code>)</small></span>
+            <div class="input-with-picker">
+              <input id="targetSpec" type="text" value="Florence:3,Merlyn:1" required />
+              <select id="charPicker" title="Insert character into Target Rule">
+                <option value="">+ Insert character...</option>
+              </select>
+            </div>
+          </label>
+
+          <label class="field field-wide">
+            <span>Near-Miss Rule <small class="hint-inline">(optional, also links &amp; saves)</small></span>
+            <input id="nearMissSpec" type="text" placeholder="e.g. Florence:2|Florence:1,Merlyn:1" />
+          </label>
+
+          <label class="field">
+            <span>Max Attempts</span>
+            <input id="maxAttempts" type="number" value="0" min="0" />
+            <small class="hint">0 = unlimited until hit</small>
+          </label>
+
+          <label class="field">
+            <span>Game API Delay (ms)</span>
+            <input id="delayMs" type="number" value="0" min="0" />
+            <small class="hint">AUTH_BASE is capped at &ge;2500ms</small>
+          </label>
+
+          <label class="field">
+            <span>Jitter (ms)</span>
+            <input id="jitterMs" type="number" value="0" min="0" />
+          </label>
+
+          <label class="field">
+            <span>Max Consecutive 403</span>
+            <input id="max403" type="number" value="5" min="0" />
+            <small class="hint">0 = disable abort</small>
+          </label>
+
+          <label class="field">
+            <span>Max Consecutive Errors</span>
+            <input id="maxErrors" type="number" value="10" min="0" />
+            <small class="hint">0 = disable abort</small>
+          </label>
+
+          <label class="field">
+            <span>JSONL Output File</span>
+            <input id="outputPath" type="text" value="reroll-hits.jsonl" />
+          </label>
+
+          <label class="checkbox-field field-wide">
+            <input id="testLink" type="checkbox" />
+            <span>Test Link (link every attempt even if target is not hit)</span>
+          </label>
+        </form>
+      </section>
+
+      <section class="card stats-card">
+        <h2>Live Stats</h2>
+        <div class="stats-grid">
+          <div class="stat">
+            <span class="stat-label">Attempts</span>
+            <span id="statAttempts" class="stat-value">0</span>
+          </div>
+          <div class="stat">
+            <span class="stat-label">Target Hits</span>
+            <span id="statHits" class="stat-value accent-green">0</span>
+          </div>
+          <div class="stat">
+            <span class="stat-label">Near Misses</span>
+            <span id="statNearMiss" class="stat-value accent-yellow">0</span>
+          </div>
+          <div class="stat">
+            <span class="stat-label">Errors</span>
+            <span id="statErrors" class="stat-value accent-red">0</span>
+          </div>
+          <div class="stat">
+            <span class="stat-label">Avg / Attempt</span>
+            <span id="statAvg" class="stat-value">0s</span>
+          </div>
+          <div class="stat">
+            <span class="stat-label">Elapsed</span>
+            <span id="statElapsed" class="stat-value">00:00</span>
+          </div>
+        </div>
+      </section>
+    </div>
+
+    <section class="card">
+      <div class="card-header">
+        <h2>Matched &amp; Linked Accounts (<span id="matchedCount">0</span>)</h2>
+        <div class="actions">
+          <a id="exportBtn" class="btn btn-secondary" href="/api/accounts/export" download="reroll-hits.jsonl">Export JSONL</a>
+          <button id="clearAccountsBtn" class="btn btn-secondary">Clear</button>
+        </div>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Type</th>
+              <th>Attempt</th>
+              <th>World</th>
+              <th>User ID</th>
+              <th>Password</th>
+              <th>Verified</th>
+              <th>Pulled SRs</th>
+              <th>Copy</th>
+            </tr>
+          </thead>
+          <tbody id="accountsBody">
+            <tr><td colspan="8" class="empty">No linked accounts yet.</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <section class="card">
+      <div class="tabs">
+        <button class="tab active" data-tab="attempts">Recent Attempts</button>
+        <button class="tab" data-tab="logs">Live Logs</button>
+      </div>
+
+      <div id="tab-attempts" class="tab-panel active">
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>#</th>
+                <th>Status</th>
+                <th>Match</th>
+                <th>Pulls</th>
+                <th>Time</th>
+                <th>Pulled SRs / Error</th>
+              </tr>
+            </thead>
+            <tbody id="attemptsBody">
+              <tr><td colspan="6" class="empty">No attempts yet.</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <div id="tab-logs" class="tab-panel">
+        <pre id="logsBox" class="logs-box">Waiting for logs...</pre>
+      </div>
+    </section>
+  </div>
+
+  <script src="app.js"></script>
+</body>
+</html>

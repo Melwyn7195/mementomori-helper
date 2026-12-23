@@ -1,6 +1,5 @@
 using System.Globalization;
 using System.Security.Cryptography;
-using MementoMori.Api.Autopilot;
 using MementoMori.Api.Extensions;
 using MementoMori.Api.Infrastructure;
 using MementoMori.Api.Services;
@@ -719,7 +718,7 @@ public sealed class RerollSession
     private async Task EquipBestGearForPartyAsync()
     {
         var data = _nm.UserSyncData;
-        var team = data.GetMainTeam();
+        var team = GetMainTeam(data);
         if (team.Count == 0) return;
 
         foreach (var c in team)
@@ -729,7 +728,7 @@ public sealed class RerollSession
             if (charMb == null) continue;
 
             var job = charMb.JobFlags;
-            var level = data.GetEffectiveLevel(c);
+            var level = GetEffectiveLevel(data, c);
             var changes = new List<EquipmentChangeInfo>();
 
             foreach (var (slot, current) in GetEquipmentBySlotSafe(data, c.Guid))
@@ -782,6 +781,23 @@ public sealed class RerollSession
             }
         }
     }
+
+    private static List<UserCharacterDtoInfo> GetMainTeam(UserSyncData? data)
+    {
+        if (data?.UserCharacterDtoInfos == null) return new();
+        var deck = data.UserDeckDtoInfos?.FirstOrDefault(d => d.DeckUseContentType == DeckUseContentType.Boss)
+                   ?? data.UserDeckDtoInfos?.FirstOrDefault(d => d.DeckUseContentType == DeckUseContentType.Auto);
+        if (deck != null)
+        {
+            var guids = deck.GetUserCharacterGuids();
+            var team = data.UserCharacterDtoInfos.Where(d => guids.Contains(d.Guid)).ToList();
+            if (team.Count > 0) return team;
+        }
+        return data.UserCharacterDtoInfos.OrderByDescending(d => d.Level).Take(5).ToList();
+    }
+
+    private static long GetEffectiveLevel(UserSyncData data, UserCharacterDtoInfo c) =>
+        data.IsLevelLinkMember(c.Guid) ? data.GetLevelLinkLevel(c.CharacterId) : c.Level;
 
     private static Dictionary<EquipmentSlotType, UserEquipmentDtoInfo?> GetEquipmentBySlotSafe(UserSyncData data, string characterGuid)
     {

@@ -76,7 +76,9 @@ builder.Services.AddSignalR();
 builder.Services.AddSingleton<MementoMori.Api.Infrastructure.JobLogger>();
 
 // Add Auto Injection (Injectio)
+builder.Services.AddMementoMoriCore();
 builder.Services.AddMementoMoriApi();
+MementoMori.Api.Services.MasterDataService.MastersUpdated += MementoMori.Api.Services.LocalizationService.Invalidate;
 
 // Add Quartz
 builder.Services.AddQuartz(q =>

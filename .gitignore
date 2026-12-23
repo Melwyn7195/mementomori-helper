@@ -36,3 +36,5 @@ MementoMori.Api/wwwroot/
 /release
 logs/
 .locale-pending/
+
+Master/

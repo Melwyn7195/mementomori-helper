@@ -10,16 +10,20 @@ using MementoMori.Ortega.Share.Extensions;
 namespace MementoMori.Api.Handlers;
 
 /// <summary>
-/// Dedicated daily routine running 8 tasks in order:
-/// 1. Guild check-in
-/// 2. Auto-battle rewards (1x)
-/// 3. High-speed battle (Monthly Boost + free)
-/// 4. Boss quick battle (up to 3 remaining free times)
-/// 5. Tower of Infinity (up to 3 remaining free times)
-/// 6. Fountain of Prayer (prioritize Diamond & Witch Shards, refresh once if undispatched remain, dispatch all)
-/// 7. Battle League (all 5 free attempts)
-/// 8. Smelt all gears (D/C/B/A/S)
-/// 9. Claim all mission & activity rewards
+/// Dedicated daily routine running tasks in order:
+/// 1. Monthly / daily login bonus
+/// 2. VIP daily reward
+/// 3. Guild check-in
+/// 4. Auto-battle rewards (1x)
+/// 5. Friend points (send/claim all)
+/// 6. Presents (claim all)
+/// 7. High-speed battle (Monthly Boost + free)
+/// 8. Boss quick battle (up to 3 remaining free times)
+/// 9. Tower of Infinity (up to 3 remaining free times)
+/// 10. Fountain of Prayer (prioritize Diamond & Witch Shards, refresh once if undispatched remain, dispatch all)
+/// 11. Battle League (all 5 free attempts)
+/// 12. Smelt all gears (D/C/B/A/S)
+/// 13. Claim all mission & activity rewards
 /// </summary>
 [RegisterTransient]
 [AutoConstructor]
@@ -39,8 +43,12 @@ public partial class DailyRoutineHandler : IGameActionHandler
 
         var handlers = new List<IGameActionHandler>
         {
+            _serviceProvider.GetRequiredService<DailyLoginBonusHandler>(),
+            _serviceProvider.GetRequiredService<VipDailyGiftHandler>(),
             _serviceProvider.GetRequiredService<GuildCheckinHandler>(),
             _serviceProvider.GetRequiredService<AutoBattleRewardHandler>(),
+            _serviceProvider.GetRequiredService<FriendPointTransferHandler>(),
+            _serviceProvider.GetRequiredService<PresentReceiveHandler>(),
             _serviceProvider.GetRequiredService<BossHighSpeedBattleHandler>(),
             _serviceProvider.GetRequiredService<BossQuickBattleHandler>(),
             _serviceProvider.GetRequiredService<InfiniteTowerHandler>(),

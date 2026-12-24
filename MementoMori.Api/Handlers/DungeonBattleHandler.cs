@@ -61,6 +61,8 @@ public partial class DungeonBattleHandler : IGameActionHandler
 
             await _jobLogger.LogAsync(userId, Text.T("DungeonStarting", info.CurrentDungeonBattleLayer?.LayerCount ?? 0));
 
+            await TrySkipFloors1And2Async(nm, info, userId, settings);
+
             var bestPaths = new Dictionary<int, List<DungeonBattleGrid>>();
             var gridData = new Dictionary<string, GetBattleGridDataResponse>();
 
@@ -148,6 +150,9 @@ public partial class DungeonBattleHandler : IGameActionHandler
                                 SelectedRelicId = info.RewardRelicIds?.FirstOrDefault() ?? 0
                             });
                         break;
+                    case DungeonBattleGridState.SkipShop:
+                        await ShopAsync(nm, info, current, userId, settings, isSkipShop: true);
+                        break;
                     default:
                         _logger.LogWarning("Cave: unexpected grid state {State} for user {UserId}", info.UserDungeonDtoInfo.CurrentGridState, userId);
                         return;
@@ -169,6 +174,49 @@ public partial class DungeonBattleHandler : IGameActionHandler
     private static bool IsHardModeAvailable(NetworkManager nm) =>
         nm.UserSyncData.UserBattleBossDtoInfo?.BossClearMaxQuestId >=
         Masters.OpenContentTable.GetByOpenCommandType(OpenCommandType.DungeonBattleHardMode).OpenContentValue;
+
+    private static bool IsSkipAvailable(NetworkManager nm)
+    {
+        var openContent = Masters.OpenContentTable.GetByOpenCommandType(OpenCommandType.DungeonBattleSkip);
+        if (openContent == null) return true;
+        return (nm.UserSyncData.UserBattleBossDtoInfo?.BossClearMaxQuestId ?? 0) >= openContent.OpenContentValue;
+    }
+
+    private async Task TrySkipFloors1And2Async(NetworkManager nm, GetDungeonBattleInfoResponse info, long userId,
+        GameConfig.DungeonBattleConfig settings)
+    {
+        if (!settings.SkipFloors1And2) return;
+
+        var layer = info.CurrentDungeonBattleLayer;
+        if (layer?.LayerCount != 1) return;
+        if (info.UserDungeonDtoInfo.DoneRewardClearLayers is { Count: > 0 }) return;
+        if (info.UserDungeonDtoInfo.CurrentGridState != DungeonBattleGridState.Done) return;
+
+        var currentGrid = layer.DungeonGrids.FirstOrDefault(g => g.DungeonGridGuid == info.UserDungeonDtoInfo.CurrentGridGuid);
+        if (currentGrid?.Y != 0) return;
+
+        if (!IsSkipAvailable(nm))
+        {
+            await _jobLogger.LogAsync(userId, "Dungeon skip is not unlocked yet; running Floors 1-2 normally.");
+            return;
+        }
+
+        try
+        {
+            var skipResp = await nm.SendRequest<SkipDungeonBattleRequest, SkipDungeonBattleResponse>(
+                new SkipDungeonBattleRequest { CurrentTermId = info.CurrentTermId });
+            var rewardCount = skipResp.RewardItemList?.Count ?? 0;
+            var relicCount = skipResp.RewardRelicIdList?.Count ?? 0;
+            await _jobLogger.LogAsync(userId,
+                $"Skipped Floors 1-2 (rewards: {rewardCount}, relics: {relicCount}, layer: {skipResp.CurrentDungeonBattleLayer?.LayerCount ?? 0}).");
+        }
+        catch (NetworkManager.ApiErrorException e)
+        {
+            var message = Masters.TextResourceTable.GetErrorCodeMessage(e.ErrorCode);
+            _logger.LogInformation("Cave: skip floors 1-2 rejected for user {UserId} ({ErrorCode}: {Message})", userId, e.ErrorCode, message);
+            await _jobLogger.LogAsync(userId, $"Dungeon skip unavailable ({message}); falling back to normal traversal.");
+        }
+    }
 
     /// <summary>Event Cave: characters enter with their stats as they are, so take gear off, enter, and put it back.</summary>
     private async Task UnequipForEventAsync(NetworkManager nm, long userId, GameConfig.DungeonBattleConfig settings)
@@ -289,9 +337,11 @@ public partial class DungeonBattleHandler : IGameActionHandler
     }
 
     private async Task ShopAsync(NetworkManager nm, GetDungeonBattleInfoResponse info, DungeonBattleGrid current, long userId,
-        GameConfig.DungeonBattleConfig settings)
+        GameConfig.DungeonBattleConfig settings, bool isSkipShop = false)
     {
-        var shop = info.UserDungeonBattleShopDtoInfos?.FirstOrDefault(d => d.GridGuid == current.DungeonGridGuid);
+        var shop = info.UserDungeonBattleShopDtoInfos?.FirstOrDefault(d => d.GridGuid == current.DungeonGridGuid)
+                   ?? (isSkipShop ? info.UserDungeonBattleShopDtoInfos?.FirstOrDefault() : null);
+        var gridGuid = shop?.GridGuid ?? current.DungeonGridGuid;
         foreach (var item in shop?.TradeShopItemList ?? new())
         {
             var wanted = settings.ShopTargetItems.Any(t => t.ItemType == item.GiveItem.ItemType && t.ItemId == item.GiveItem.ItemId && item.SalePercent >= t.MinDiscountPercent);
@@ -299,7 +349,7 @@ public partial class DungeonBattleHandler : IGameActionHandler
             try
             {
                 await nm.SendRequest<ExecShopRequest, ExecShopResponse>(new ExecShopRequest
-                    { CurrentTermId = info.CurrentTermId, DungeonGridGuid = current.DungeonGridGuid, TradeShopItemId = item.TradeShopItemId });
+                    { CurrentTermId = info.CurrentTermId, DungeonGridGuid = gridGuid, TradeShopItemId = item.TradeShopItemId });
                 await _jobLogger.LogAsync(userId, Text.T("DungeonBought", ItemUtil.GetItemName(item.GiveItem.ItemType, item.GiveItem.ItemId), item.GiveItem.ItemCount));
             }
             catch (NetworkManager.ApiErrorException e)
@@ -310,7 +360,7 @@ public partial class DungeonBattleHandler : IGameActionHandler
         }
 
         await nm.SendRequest<LeaveShopRequest, LeaveShopResponse>(new LeaveShopRequest
-            { CurrentTermId = info.CurrentTermId, DungeonGridGuid = current.DungeonGridGuid });
+            { CurrentTermId = info.CurrentTermId, DungeonGridGuid = gridGuid });
     }
 
     private async Task JoinGuestAsync(NetworkManager nm, GetDungeonBattleInfoResponse info, DungeonBattleGrid next, long userId)

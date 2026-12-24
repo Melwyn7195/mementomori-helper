@@ -58,6 +58,9 @@ export default {
     'ACTION_BookSortAuto': 'Book Sort Auto',
     'ACTION_DailyRoutine': 'Daily Routine',
     'ACTION_EquipmentCastAll': 'Smelt All Gears',
+    'ACTION_ArenaPvp': 'Battle League',
+    'ACTION_GuildCheckin': 'Guild Check-in',
+    'ACTION_AchievementReward': 'Claim Achievement Rewards',
     'ACTION_DailyJob': 'Daily Task',
     'ACTION_HourlyJob': 'Reward Claim',
 

@@ -33,6 +33,7 @@ public partial class DailyRoutineHandler : IGameActionHandler
     private readonly JobLogger _jobLogger;
     private readonly IServiceProvider _serviceProvider;
     private readonly ActionExecutor _executor;
+    private readonly PlayerSettingService _settingService;
 
     public string ActionName => Text.T("ActionDailyRoutine");
 
@@ -41,7 +42,10 @@ public partial class DailyRoutineHandler : IGameActionHandler
         var userId = context.AccountInfo.UserId;
         await _jobLogger.LogAsync(userId, "Starting Daily Routine...");
 
-        var handlers = new List<IGameActionHandler>
+        var autoJobConfig = await _settingService.GetAutoJobSettingsAsync(userId);
+        var disabledActions = new HashSet<string>(autoJobConfig.DisabledDailyActions ?? new List<string>());
+
+        var allHandlers = new List<IGameActionHandler>
         {
             _serviceProvider.GetRequiredService<DailyLoginBonusHandler>(),
             _serviceProvider.GetRequiredService<VipDailyGiftHandler>(),
@@ -75,6 +79,16 @@ public partial class DailyRoutineHandler : IGameActionHandler
             _serviceProvider.GetRequiredService<MissionRewardHandler>(),
             _serviceProvider.GetRequiredService<AutoUseItemsHandler>()
         };
+
+        var handlers = allHandlers
+            .Where(h =>
+            {
+                var actionKey = h is FountainOfPrayerRoutineStep
+                    ? "BountyQuestDispatch"
+                    : GameActionRegistry.GetActionKey(h.GetType());
+                return !disabledActions.Contains(actionKey);
+            })
+            .ToList();
 
         await _executor.ExecuteActionsAsync(context, handlers);
         await _jobLogger.LogAsync(userId, "Daily Routine finished.");

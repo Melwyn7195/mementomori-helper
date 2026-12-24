@@ -38,12 +38,11 @@ public partial class BountyQuestRewardHandler : IGameActionHandler
         var getListResponse = await nm.SendRequest<GetListRequest, GetListResponse>(
             new GetListRequest());
 
-        // 找出已完成且未领取奖励的任务
-        var serverNow = timeManager.ServerNow;
-        var currentTimestamp = new DateTimeOffset(serverNow).ToUnixTimeMilliseconds();
+        // 找出已完成且未领取奖励的任务 (BountyQuestEndTime 为 UTC 毫秒时间戳)
+        var currentTimestamp = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
 
         var questIds = getListResponse.UserBountyQuestDtoInfos
-            .Where(d => d.BountyQuestEndTime > 0 && !d.IsReward && currentTimestamp > d.BountyQuestEndTime)
+            .Where(d => d.BountyQuestEndTime > 0 && !d.IsReward && currentTimestamp >= d.BountyQuestEndTime)
             .Select(d => d.BountyQuestId)
             .ToList();
 

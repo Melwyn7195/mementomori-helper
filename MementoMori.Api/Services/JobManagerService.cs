@@ -120,6 +120,12 @@ public partial class JobManagerService
             await RegisterJobAsync<Jobs.GuildRaidBossReleaseJob>(scheduler, userId, config.GuildRaidBossReleaseCron, Text.T("ActionGuildRaidOpen"), offset);
         }
 
+        // 自动部署公会战防守队伍
+        if (config.AutoDeployGuildDefense)
+        {
+            await RegisterJobAsync<Jobs.GuildBattleDeployDefenseJob>(scheduler, userId, config.AutoDeployGuildDefenseJobCron, Text.T("Deploy defense"), offset);
+        }
+
         // 传奇竞技场自动对战
         if (config.AutoLegendLeague)
         {

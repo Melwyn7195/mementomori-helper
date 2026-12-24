@@ -166,6 +166,7 @@ export default {
     'AUTO_CRON_CHANGE_GACHA_RELIC': '聖遺物の願い先を切替',
     'AUTO_CRON_DRAW_GACHA_RELIC': '聖遺物を引く（10連）',
     'AUTO_CRON_OPEN_GUILD_RAID': 'ギルドRaidを自動開放',
+    'AUTO_CRON_DEPLOY_GUILD_DEFENSE': 'ギルドバトル防衛を自動配置',
     'AUTO_CRON_EXPRESSION_PLACEHOLDER': 'Cron 式',
     'AUTO_RESET_DEFAULT': 'デフォルトに戻す',
     'AUTO_OTHER_SCHEDULES': 'その他のスケジュール',

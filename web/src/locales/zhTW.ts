@@ -166,6 +166,7 @@ export default {
     'AUTO_CRON_CHANGE_GACHA_RELIC': '切換聖遺物願望',
     'AUTO_CRON_DRAW_GACHA_RELIC': '抽取聖遺物(10連)',
     'AUTO_CRON_OPEN_GUILD_RAID': '自動開啟公會Raid',
+    'AUTO_CRON_DEPLOY_GUILD_DEFENSE': '自動部署公會戰防守',
     'AUTO_CRON_EXPRESSION_PLACEHOLDER': 'Cron 表達式',
     'AUTO_RESET_DEFAULT': '恢復默認',
     'AUTO_OTHER_SCHEDULES': '其他計劃',

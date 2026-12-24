@@ -44,6 +44,7 @@ const cronItems: ReadonlyArray<{
     { switchKey: 'autoChangeGachaRelic', cronKey: 'autoChangeGachaRelicJobCron', labelKey: 'AUTO_CRON_CHANGE_GACHA_RELIC' },
     { switchKey: 'autoDrawGachaRelic', cronKey: 'autoDrawGachaRelicJobCron', labelKey: 'AUTO_CRON_DRAW_GACHA_RELIC' },
     { switchKey: 'autoOpenGuildRaid', cronKey: 'guildRaidBossReleaseCron', labelKey: 'AUTO_CRON_OPEN_GUILD_RAID' },
+    { switchKey: 'autoDeployGuildDefense', cronKey: 'autoDeployGuildDefenseJobCron', labelKey: 'AUTO_CRON_DEPLOY_GUILD_DEFENSE' },
 ];
 
 // Not scheduled; only run from the button (the old version's quick actions)

@@ -169,6 +169,7 @@ export default {
     'AUTO_CRON_CHANGE_GACHA_RELIC': '切换圣遗物愿望',
     'AUTO_CRON_DRAW_GACHA_RELIC': '抽取圣遗物(10连)',
     'AUTO_CRON_OPEN_GUILD_RAID': '自动开启公会Raid',
+    'AUTO_CRON_DEPLOY_GUILD_DEFENSE': '自动部署公会战防守',
     'AUTO_CRON_EXPRESSION_PLACEHOLDER': 'Cron 表达式',
     'AUTO_RESET_DEFAULT': '恢复默认',
     'AUTO_OTHER_SCHEDULES': '其他计划',

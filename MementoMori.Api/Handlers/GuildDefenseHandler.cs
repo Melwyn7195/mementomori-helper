@@ -1,0 +1,284 @@
+using MementoMori.Api.Infrastructure;
+using MementoMori.Api.Services;
+using MementoMori.Ortega.Common.Enums;
+using MementoMori.Ortega.Network.MagicOnion.Client;
+using MementoMori.Ortega.Network.MagicOnion.Interface;
+using MementoMori.Ortega.Share;
+using MementoMori.Ortega.Share.Data.ApiInterface.Guild;
+using MementoMori.Ortega.Share.Data.Gvg;
+using MementoMori.Ortega.Share.Enums;
+using MementoMori.Ortega.Share.MagicOnionShare.Response;
+
+namespace MementoMori.Api.Handlers;
+
+/// <summary>
+/// 自动部署公会战/大公会战防守队伍处理器
+/// </summary>
+[RegisterTransient]
+[AutoConstructor]
+public partial class GuildDefenseHandler : IGameActionHandler
+{
+    private static readonly TimeSpan OnionTimeout = TimeSpan.FromSeconds(20);
+
+    private readonly ILogger<GuildDefenseHandler> _logger;
+    private readonly JobLogger _jobLogger;
+
+    public string ActionName => Text.T("Deploy defense");
+
+    public async Task ExecuteAsync(AccountContext context)
+    {
+        var userId = context.AccountInfo.UserId;
+        var nm = context.NetworkManager;
+
+        var guildIdResp = await nm.SendRequest<GetGuildIdRequest, GetGuildIdResponse>(new GetGuildIdRequest());
+        if (guildIdResp.GuildId <= 0)
+        {
+            await _jobLogger.LogAsync(userId, Masters.TextResourceTable.Get("[RankingNotGuild]"));
+            return;
+        }
+
+        var guildBaseInfo = await nm.SendRequest<GetGuildBaseInfoRequest, GetGuildBaseInfoResponse>(
+            new GetGuildBaseInfoRequest { BelongGuildId = guildIdResp.GuildId });
+
+        await DeployModeAsync(context, guildIdResp.GuildId, guildBaseInfo, BattleType.GuildBattle);
+        await DeployModeAsync(context, guildIdResp.GuildId, guildBaseInfo, BattleType.GrandBattle);
+    }
+
+    private async Task DeployModeAsync(
+        AccountContext context,
+        long guildId,
+        GetGuildBaseInfoResponse guildBaseInfo,
+        BattleType battleType)
+    {
+        var userId = context.AccountInfo.UserId;
+        var nm = context.NetworkManager;
+        var modeLabel = Masters.TextResourceTable.Get(
+            battleType == BattleType.GuildBattle ? "[CommonHeaderGvgLabel]" : "[CommonHeaderGlobalGvgLabel]");
+
+        try
+        {
+            var gvgInfo = battleType == BattleType.GuildBattle
+                ? guildBaseInfo.LocalGuildGvgInfo
+                : guildBaseInfo.GlobalGuildGvgInfo;
+
+            if (gvgInfo is not { IsOpen: true })
+            {
+                await _jobLogger.LogAsync(userId,
+                    $"[{modeLabel}] {Masters.TextResourceTable.GetErrorCodeMessage(ErrorCode.MagicOnionNotOpenGuildBattle)}");
+                return;
+            }
+
+            if (nm.GrpcChannel == null || string.IsNullOrEmpty(nm.AuthTokenOfMagicOnion))
+            {
+                await _jobLogger.LogAsync(userId, $"[{modeLabel}] {Text.T("LocalRaidOnionNotReady")}");
+                return;
+            }
+
+            var receiver = new GvgReceiver(msg => _logger.LogDebug("GVG [{Mode}] user {UserId}: {Message}", battleType, userId, msg));
+            var client = new OrtegaMagicOnionClient(nm.GrpcChannel, nm.PlayerId, nm.AuthTokenOfMagicOnion, null!);
+            client.SetupGvg(receiver, receiver, battleType);
+
+            await client.Connect();
+            if (!await WaitUntilAsync(() => client.GetState() == HubClientState.Ready, OnionTimeout))
+            {
+                await _jobLogger.LogAsync(userId, $"[{modeLabel}] {Text.T("LocalRaidOnionConnectFailed")}");
+                client.ClearGvgReceiver();
+                await client.DisposeAsync();
+                return;
+            }
+
+            using var keepaliveCts = new CancellationTokenSource();
+            _ = Task.Run(async () =>
+            {
+                while (!keepaliveCts.IsCancellationRequested)
+                {
+                    client.SendKeepAliveAsync();
+                    try
+                    {
+                        await Task.Delay(5000, keepaliveCts.Token);
+                    }
+                    catch (OperationCanceledException)
+                    {
+                        break;
+                    }
+                }
+            });
+
+            try
+            {
+                var matchingNumber = battleType == BattleType.GrandBattle
+                    ? guildBaseInfo.DefaultGlobalGvgMatchingNumber
+                    : 0;
+
+                receiver.IsCastleInfoUpdated = false;
+                client.SendGvgOpenMap(battleType, matchingNumber);
+                if (!await WaitUntilAsync(() => receiver.IsCastleInfoUpdated, OnionTimeout))
+                {
+                    await _jobLogger.LogAsync(userId, $"[{modeLabel}] Timed out waiting for castle info.");
+                    return;
+                }
+
+                var castleInfos = receiver.CastleInfos
+                    .Where(d => d.GvgCastleState is GvgCastleState.None or GvgCastleState.InBattle && d.GuildId == guildId)
+                    .OrderByDescending(d => GetCastleType(battleType, d.CastleId))
+                    .ToList();
+
+                if (castleInfos.Count == 0)
+                {
+                    await _jobLogger.LogAsync(userId, $"[{modeLabel}] {Text.T("No deployable castles available")}");
+                    return;
+                }
+
+                var noMoreDeploy = false;
+                var queue = new Queue<int>(new[] { 5, 3, 3, 3 });
+                while (!noMoreDeploy)
+                {
+                    foreach (var castleInfo in castleInfos)
+                    {
+                        receiver.IsDeployCharacterUpdated = false;
+                        client.SendGvgOpenPartyDeployDialog(battleType, castleInfo.CastleId);
+                        if (!await WaitUntilAsync(() => receiver.IsDeployCharacterUpdated, OnionTimeout))
+                        {
+                            await _jobLogger.LogAsync(userId, $"[{modeLabel}] Timed out waiting for deploy dialog.");
+                            return;
+                        }
+
+                        var characterCount = queue.TryDequeue(out var count) ? count : 1;
+                        var characterInfos = receiver.OnUpdateDeployCharacterResponse?.PartyCharacterInfos?
+                            .Where(d => !d.IsDeployed)
+                            .OrderByDescending(d => d.UserGvgCharacterInfo.BattlePower)
+                            .Take(characterCount)
+                            .ToList();
+
+                        if (characterInfos == null || characterInfos.Count == 0)
+                        {
+                            noMoreDeploy = true;
+                            break;
+                        }
+
+                        var characterIds = characterInfos
+                            .Select(d => d.UserGvgCharacterInfo.UserCharacterInfo.CharacterId)
+                            .ToList();
+
+                        receiver.IsDeployCharacterUpdated = false;
+                        client.SendGvgAddCastleParty(battleType, castleInfo.CastleId, characterIds, characterInfos.Count);
+                        if (!await WaitUntilAsync(() => receiver.IsDeployCharacterUpdated, OnionTimeout))
+                        {
+                            await _jobLogger.LogAsync(userId, $"[{modeLabel}] Timed out waiting for deploy confirmation.");
+                            return;
+                        }
+
+                        var castleName = GetCastleName(battleType, castleInfo.CastleId);
+                        var characters = string.Join(", ", characterIds.Select(id =>
+                            Masters.CharacterTable.GetById(id)?.GetCombinedName() ?? id.ToString()));
+
+                        await _jobLogger.LogAsync(userId, $"[{modeLabel}] {Text.T("Successfully deployed", castleName, characters)}");
+                        client.SendGvgCloseCastleDialog(battleType, GvgDialogType.Deploy);
+                        await Task.Delay(1000);
+                    }
+                }
+
+                await _jobLogger.LogAsync(userId, $"[{modeLabel}] {Text.T("Deploy defense")} {Text.T("Finished")}");
+            }
+            finally
+            {
+                keepaliveCts.Cancel();
+                client.ClearGvgReceiver();
+                await client.DisposeAsync();
+            }
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Failed to deploy {BattleType} defense for user {UserId}", battleType, userId);
+            await _jobLogger.LogAsync(userId, $"[{modeLabel}] {ex.Message}", "Error");
+        }
+    }
+
+    private static CastleType GetCastleType(BattleType battleType, long castleId) =>
+        battleType == BattleType.GuildBattle
+            ? Masters.LocalGvgCastleTable.GetById(castleId)?.CastleType ?? default
+            : Masters.GlobalGvgCastleTable.GetById(castleId)?.CastleType ?? default;
+
+    private static string GetCastleName(BattleType battleType, long castleId)
+    {
+        var nameKey = battleType == BattleType.GuildBattle
+            ? Masters.LocalGvgCastleTable.GetById(castleId)?.NameKey
+            : Masters.GlobalGvgCastleTable.GetById(castleId)?.NameKey;
+
+        return string.IsNullOrEmpty(nameKey) ? castleId.ToString() : Masters.TextResourceTable.Get(nameKey);
+    }
+
+    private static async Task<bool> WaitUntilAsync(Func<bool> condition, TimeSpan timeout)
+    {
+        using var cts = new CancellationTokenSource(timeout);
+        while (!condition())
+        {
+            if (cts.IsCancellationRequested) return false;
+            try
+            {
+                await Task.Delay(250, cts.Token);
+            }
+            catch (OperationCanceledException)
+            {
+                return condition();
+            }
+        }
+        return true;
+    }
+
+    private sealed class GvgReceiver : IMagicOnionGvgReceiver, IMagicOnionErrorReceiver
+    {
+        private readonly Action<string> _log;
+
+        public GvgReceiver(Action<string> log)
+        {
+            _log = log;
+        }
+
+        public List<CastleInfo> CastleInfos { get; private set; } = new();
+        public bool IsCastleInfoUpdated { get; set; }
+        public OnUpdateDeployCharacterResponse? OnUpdateDeployCharacterResponse { get; private set; }
+        public bool IsDeployCharacterUpdated { get; set; }
+
+        public void OnError(ErrorCode errorCode)
+        {
+            _log($"OnError: {Masters.TextResourceTable.GetErrorCodeMessage(errorCode)}");
+        }
+
+        public void OnAuthenticateSuccess()
+        {
+        }
+
+        public void OnEndCastleBattle(OnEndCastleBattleResponse response)
+        {
+        }
+
+        public void OnOpenBattleDialog(OnOpenBattleDialogResponse response)
+        {
+        }
+
+        public void OnUpdateCastleParty(OnUpdateCastlePartyResponse response)
+        {
+        }
+
+        public void OnUpdateMap(OnUpdateMapResponse response)
+        {
+            CastleInfos = response.CastleInfos ?? new List<CastleInfo>();
+            IsCastleInfoUpdated = true;
+        }
+
+        public void OnUpdateDeployCharacter(OnUpdateDeployCharacterResponse response)
+        {
+            OnUpdateDeployCharacterResponse = response;
+            IsDeployCharacterUpdated = true;
+        }
+
+        public void OnAddOnlyReceiverParty(OnAddOnlyReceiverPartyResponse response)
+        {
+        }
+
+        public void OnUpdateCastleMemo(OnUpdateCastleMemoResponse response)
+        {
+        }
+    }
+}

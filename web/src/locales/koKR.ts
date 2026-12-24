@@ -166,6 +166,7 @@ export default {
     'AUTO_CRON_CHANGE_GACHA_RELIC': '성유물 소원 변경',
     'AUTO_CRON_DRAW_GACHA_RELIC': '성유물 뽑기 (10회)',
     'AUTO_CRON_OPEN_GUILD_RAID': '길드 Raid 자동 개방',
+    'AUTO_CRON_DEPLOY_GUILD_DEFENSE': '길드전 방어 자동 배치',
     'AUTO_CRON_EXPRESSION_PLACEHOLDER': 'Cron 식',
     'AUTO_RESET_DEFAULT': '기본값 복원',
     'AUTO_OTHER_SCHEDULES': '기타 일정',

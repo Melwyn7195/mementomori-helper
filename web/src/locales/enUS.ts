@@ -174,6 +174,7 @@ export default {
     'AUTO_CRON_CHANGE_GACHA_RELIC': 'Switch Relic Wish',
     'AUTO_CRON_DRAW_GACHA_RELIC': 'Draw Relic (10x)',
     'AUTO_CRON_OPEN_GUILD_RAID': 'Auto Open Guild Raid',
+    'AUTO_CRON_DEPLOY_GUILD_DEFENSE': 'Auto Deploy Guild Defense',
     'AUTO_CRON_EXPRESSION_PLACEHOLDER': 'Cron expression',
     'AUTO_RESET_DEFAULT': 'Reset to Default',
     'AUTO_OTHER_SCHEDULES': 'Other Schedules',

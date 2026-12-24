@@ -135,6 +135,9 @@ export function GachaPage() {
 
     // 2099/2100 之类的结束时间 = 常驻卡池, 不显示倒计时
     const isPermanent = (endTime: number) => endTime <= 0 || endTime - nowMs > 3650 * 86400000;
+    const isBannerActive = (gachaCase: GachaCaseInfo) =>
+        (gachaCase.drawStartTime <= 0 || gachaCase.drawStartTime <= nowMs) &&
+        (gachaCase.endTime <= 0 || gachaCase.endTime > nowMs);
     const formatRemainTime = (endTime: number) => {
         if (isPermanent(endTime)) return '';
         const remainMs = Math.max(0, endTime - nowMs);
@@ -266,6 +269,7 @@ export function GachaPage() {
             {/* 抽卡池列表 */}
             <div className="grid gap-6 md:grid-cols-2 lg:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4">
                 {gachaCaseInfos
+                    .filter(isBannerActive)
                     .sort((a, b) => b.displayOrder - a.displayOrder)
                     .map((gachaCase) => {
                         const uiMb = gachaCaseUiMap[gachaCase.gachaCaseUiId];

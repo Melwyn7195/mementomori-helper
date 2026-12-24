@@ -47,31 +47,40 @@ export function PVPPage() {
     const fetchPvpData = async (silent = false) => {
         try {
             if (!silent) setLoading(true);
-            const [pvpRes, legendRes] = await Promise.all([
+            const [pvpResult, legendResult] = await Promise.allSettled([
                 ortegaApi.battle.getPvpInfo({ isRankingTab: false }),
                 ortegaApi.battle.getLegendLeagueInfo({ isRankingTab: false })
             ]);
 
-            setPvpInfo({
-                currentRank: pvpRes.currentRank,
-                matchingRivalList: pvpRes.matchingRivalList || [],
-                topRankerList: pvpRes.topRankerList || []
-            });
+            if (pvpResult.status === 'fulfilled') {
+                const pvpRes = pvpResult.value;
+                setPvpInfo({
+                    currentRank: pvpRes.currentRank,
+                    matchingRivalList: pvpRes.matchingRivalList || [],
+                    topRankerList: pvpRes.topRankerList || []
+                });
+            }
 
+            if (legendResult.status === 'fulfilled') {
+                const legendRes = legendResult.value;
+                setLegendInfo({
+                    currentPoint: legendRes.currentPoint,
+                    currentRanking: legendRes.currentRanking,
+                    matchingRivalList: legendRes.matchingRivalList || [],
+                    topRankerList: legendRes.topRankerList || []
+                });
+            } else {
+                setLegendInfo(null);
+            }
 
-            setLegendInfo({
-                currentPoint: legendRes.currentPoint,
-                currentRanking: legendRes.currentRanking,
-                matchingRivalList: legendRes.matchingRivalList || [],
-                topRankerList: legendRes.topRankerList || []
-            });
-        } catch (error) {
-            console.error('Failed to fetch PVP data:', error);
-            toast({
-                title: t('PVP_FETCH_FAILED'),
-                description: t('PVP_CONNECT_FAILED'),
-                variant: 'destructive'
-            });
+            if (pvpResult.status === 'rejected' && legendResult.status === 'rejected') {
+                console.error('Failed to fetch PVP data:', pvpResult.reason, legendResult.reason);
+                toast({
+                    title: t('PVP_FETCH_FAILED'),
+                    description: t('PVP_CONNECT_FAILED'),
+                    variant: 'destructive'
+                });
+            }
         } finally {
             if (!silent) setLoading(false);
         }

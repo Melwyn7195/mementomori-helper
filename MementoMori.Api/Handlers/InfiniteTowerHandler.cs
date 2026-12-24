@@ -60,32 +60,37 @@ public partial class InfiniteTowerHandler : IGameActionHandler
                     Masters.OpenContentTable.GetByOpenCommandType(OpenCommandType.BossBattleQuick).OpenContentValue;
             }
 
-            // 每天 3 次免费, 只用剩下的 (以前固定传 3, 当天打过就报错)
-            var remaining = 3 - tower.TodayBattleCount;
-            _logger.LogInformation("Infinite tower battle for user {UserId}: TargetFloorId={TargetFloorId}, MaxTowerBattleId={MaxFloorId}, Remaining={Remaining}, QuickAvailable={QuickAvailable}", userId, targetFloorId, tower.MaxTowerBattleId, remaining, isBossBattleQuickAvailable);
-            if (remaining <= 0)
+            // 每天最多 3 次免费，逐次向服务器请求，由服务器剩余次数决定
+            const int maxAttempts = 3;
+            _logger.LogInformation("Infinite tower battle for user {UserId}: TargetFloorId={TargetFloorId}, MaxTowerBattleId={MaxFloorId}, MaxAttempts={MaxAttempts}, QuickAvailable={QuickAvailable}", userId, targetFloorId, tower.MaxTowerBattleId, maxAttempts, isBossBattleQuickAvailable);
+            if (isBossBattleQuickAvailable)
             {
-                await _jobLogger.LogAsync(userId, Text.T("TowerInfiniteUsedUp"));
-            }
-            else if (isBossBattleQuickAvailable)
-            {
-                var diamonds = nm.UserSyncData.GetUserItemCount(ItemType.CurrencyFree, isAnyCurrency: true);
-                var bossQuickResponse = await nm.SendRequest<TowerBattleQuickRequest, TowerBattleQuickResponse>(
-                    new TowerBattleQuickRequest
+                for (var i = 0; i < maxAttempts; i++)
+                {
+                    var diamonds = nm.UserSyncData.GetUserItemCount(ItemType.CurrencyFree, isAnyCurrency: true);
+                    await nm.SendRequest<TowerBattleQuickRequest, TowerBattleQuickResponse>(
+                        new TowerBattleQuickRequest
+                        {
+                            TargetTowerType = TowerType.Infinite,
+                            TowerBattleQuestId = targetFloorId,
+                            QuickCount = 1
+                        });
+                    var spent = diamonds - nm.UserSyncData.GetUserItemCount(ItemType.CurrencyFree, isAnyCurrency: true);
+                    if (spent > 0)
                     {
-                        TargetTowerType = TowerType.Infinite,
-                        TowerBattleQuestId = targetFloorId,
-                        QuickCount = remaining
-                    });
-                var spent = diamonds - nm.UserSyncData.GetUserItemCount(ItemType.CurrencyFree, isAnyCurrency: true);
-                await _jobLogger.LogAsync(userId, spent > 0 ? Text.T("TowerInfiniteSpentDiamonds", spent) : Text.T("TowerInfiniteQuickDone"), spent > 0 ? "Error" : "Info");
+                        await _jobLogger.LogAsync(userId, Text.T("TowerInfiniteSpentDiamonds", spent), "Error");
+                        break;
+                    }
+                    await _jobLogger.LogAsync(userId, Text.T("TowerInfiniteQuickDone"));
+                    if (i < maxAttempts - 1) await Task.Delay(300);
+                }
             }
             else
             {
-                // 非快速模式，执行3次普通战斗
-                for (var i = 0; i < remaining; i++)
+                // 非快速模式，向服务器请求战斗直至剩余次数用尽
+                for (var i = 0; i < maxAttempts; i++)
                 {
-                    var bossQuickResponse = await nm.SendRequest<StartRequest, StartResponse>(
+                    await nm.SendRequest<StartRequest, StartResponse>(
                         new StartRequest
                         {
                             TargetTowerType = TowerType.Infinite,

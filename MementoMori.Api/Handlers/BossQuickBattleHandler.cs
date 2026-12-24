@@ -42,40 +42,39 @@ public partial class BossQuickBattleHandler : IGameActionHandler
             }
 
             var targetQuestId = Math.Max(1, bossClearMaxQuestId - 1);
-            var remaining = (int)Math.Max(0, OrtegaConst.BattleBoss.MaxBossBattleFreeCount - bossInfo.BossTodayWinCount);
-            if (remaining <= 0)
-            {
-                _logger.LogInformation("Boss quick battle skipped for user {UserId}: no free attempts remaining (BossTodayWinCount={TodayWinCount})", userId, bossInfo.BossTodayWinCount);
-                await _jobLogger.LogAsync(userId, Text.T("BossNotEnoughAttempts"));
-                return;
-            }
-            
+            var maxAttempts = (int)OrtegaConst.BattleBoss.MaxBossBattleFreeCount;
+
             // 检查是否可用快速战斗功能
             bool isQuickAvailable = await IsBossBattleQuickAvailable(nm);
-            _logger.LogInformation("Boss quick battle for user {UserId}: TargetQuestId={TargetQuestId}, BossClearMaxQuestId={MaxQuestId}, Remaining={Remaining}, QuickAvailable={QuickAvailable}", userId, targetQuestId, bossClearMaxQuestId, remaining, isQuickAvailable);
+            _logger.LogInformation("Boss quick battle for user {UserId}: TargetQuestId={TargetQuestId}, BossClearMaxQuestId={MaxQuestId}, MaxAttempts={MaxAttempts}, QuickAvailable={QuickAvailable}", userId, targetQuestId, bossClearMaxQuestId, maxAttempts, isQuickAvailable);
 
             if (isQuickAvailable)
             {
-                // 使用快速战斗功能（最多执行剩余免费次数）
-                var bossQuickResponse = await nm.SendRequest<BossQuickRequest, BossQuickResponse>(
-                    new BossQuickRequest
-                    {
-                        QuestId = targetQuestId,
-                        QuickCount = remaining
-                    });
-
-                if (bossQuickResponse.BattleRewardResult != null)
+                // 逐次向服务器请求快速战斗，由服务器剩余次数决定实际执行次数
+                for (var i = 0; i < maxAttempts; i++)
                 {
-                    await _jobLogger.LogAsync(userId, Text.T("BossQuickDone"));
-                    await LogBattleReward(userId, bossQuickResponse.BattleRewardResult);
+                    var bossQuickResponse = await nm.SendRequest<BossQuickRequest, BossQuickResponse>(
+                        new BossQuickRequest
+                        {
+                            QuestId = targetQuestId,
+                            QuickCount = 1
+                        });
+
+                    if (bossQuickResponse.BattleRewardResult != null)
+                    {
+                        await _jobLogger.LogAsync(userId, Text.T("BossQuickDone"));
+                        await LogBattleReward(userId, bossQuickResponse.BattleRewardResult);
+                    }
+
+                    if (i < maxAttempts - 1) await Task.Delay(300);
                 }
             }
             else
             {
-                // 普通模式，执行剩余免费次数单独战斗
+                // 普通模式，向服务器请求战斗直至剩余次数用尽
                 await _jobLogger.LogAsync(userId, Text.T("BossQuickUsingNormal"));
                 
-                for (var i = 0; i < remaining; i++)
+                for (var i = 0; i < maxAttempts; i++)
                 {
                     try
                     {
@@ -95,7 +94,7 @@ public partial class BossQuickBattleHandler : IGameActionHandler
                         await LogBattleReward(userId, bossResponse.BattleRewardResult);
 
                         // 延迟一下，避免请求过快
-                        if (i < remaining - 1) await Task.Delay(500);
+                        if (i < maxAttempts - 1) await Task.Delay(500);
                     }
                     catch (Exception ex) when (ex.Message.Contains("NotEnoughBossChallengeCount"))
                     {

@@ -137,6 +137,12 @@ public partial class JobManagerService
         {
             await RegisterJobAsync<Jobs.PvpJob>(scheduler, userId, config.PvpJobCron, Text.T("JobDescPvp"), offset);
         }
+
+        // 每日一条龙
+        if (config.AutoDailyRoutine)
+        {
+            await RegisterJobAsync<Jobs.DailyRoutineJob>(scheduler, userId, config.DailyRoutineJobCron, "Daily Routine", offset);
+        }
         
         // Autopilot (自动成长/推图/抽卡, 单独的配置)
         var autopilot = await settingService.GetSettingAsync<Autopilot.AutopilotConfig>(userId, Autopilot.AutopilotJob.SettingKey);

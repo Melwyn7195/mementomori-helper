@@ -22,7 +22,9 @@ export class AutoJobModel {
     autoBossHighSpeedBattle: boolean;
     autoBountyQuestDispatch: boolean;
     autoBountyQuestReward: boolean;
+    autoDailyRoutine: boolean;
     dailyJobCron: string = "0 50 4 ? * *";
+    dailyRoutineJobCron: string = "0 55 4 ? * *";
     hourlyJobCron: string = "0 30 0,4,8,12,16,20 ? * *";
     pvpJobCron: string = "0 0 20 ? * *";
     legendLeagueJobCron: string = "0 10 20 ? * *";

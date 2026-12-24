@@ -56,6 +56,8 @@ export default {
     'ACTION_FreeGacha': 'Free Gacha',
     'ACTION_CharacterRankUp': 'Character Rank Up',
     'ACTION_BookSortAuto': 'Book Sort Auto',
+    'ACTION_DailyRoutine': 'Daily Routine',
+    'ACTION_EquipmentCastAll': 'Smelt All Gears',
 
     'SETTINGS_ACCOUNT_FALLBACK': 'Account {0}',
     'SETTINGS_LOAD_FAILED_TITLE': 'Failed to Load Settings',
@@ -150,6 +152,7 @@ export default {
     'AUTO_SIMPLE_FREE_GACHA': 'Auto Free Gacha',
     'AUTO_SIMPLE_RANK_UP_CHARACTER': 'Auto Rank Up Characters',
     'AUTO_CRON_TASKS': 'Scheduled Tasks',
+    'AUTO_CRON_DAILY_ROUTINE': 'Daily Routine',
     'AUTO_CRON_PVP': 'Auto Arena',
     'AUTO_CRON_LEGEND_LEAGUE': 'Auto Legend League',
     'AUTO_CRON_LOCAL_RAID': 'Auto Local Raid',

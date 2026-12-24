@@ -42,8 +42,10 @@ public class GameConfig
         public bool AutoBossHighSpeedBattle { get; set; }
         public bool AutoBountyQuestDispatch { get; set; }
         public bool AutoBountyQuestReward { get; set; }
+        public bool AutoDailyRoutine { get; set; }
 
         public string DailyJobCron { get; set; } = "0 50 4 ? * *";
+        public string DailyRoutineJobCron { get; set; } = "0 55 4 ? * *";
         public string HourlyJobCron { get; set; } = "0 30 0,4,8,12,16,20 ? * *";
         public string PvpJobCron { get; set; } = "0 0 20 ? * *";
         public string LegendLeagueJobCron { get; set; } = "0 10 20 ? * *";

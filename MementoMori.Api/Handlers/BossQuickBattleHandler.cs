@@ -1,5 +1,6 @@
 using MementoMori.Api.Infrastructure;
 using MementoMori.Api.Services;
+using MementoMori.Ortega.Share;
 using MementoMori.Ortega.Share.Data.ApiInterface.Battle;
 using MementoMori.Ortega.Share.Data.ApiInterface.Quest;
 using MementoMori.Ortega.Share.Data.Battle.Result;
@@ -29,18 +30,24 @@ public partial class BossQuickBattleHandler : IGameActionHandler
         {
             // 获取当前BOSS关卡
             var bossClearMaxQuestId = nm.UserSyncData.UserBattleBossDtoInfo.BossClearMaxQuestId;
+            var remaining = (int)Math.Max(0, OrtegaConst.BattleBoss.MaxBossBattleFreeCount - nm.UserSyncData.UserBattleBossDtoInfo.BossTodayWinCount);
+            if (remaining <= 0)
+            {
+                await _jobLogger.LogAsync(userId, Text.T("BossNotEnoughAttempts"));
+                return;
+            }
             
             // 检查是否可用快速战斗功能
             bool isQuickAvailable = await IsBossBattleQuickAvailable(nm);
 
             if (isQuickAvailable)
             {
-                // 使用快速战斗功能（一次执行3次）
+                // 使用快速战斗功能（最多执行剩余免费次数）
                 var bossQuickResponse = await nm.SendRequest<BossQuickRequest, BossQuickResponse>(
                     new BossQuickRequest
                     {
                         QuestId = bossClearMaxQuestId,
-                        QuickCount = 3
+                        QuickCount = remaining
                     });
 
                 if (bossQuickResponse.BattleRewardResult != null)
@@ -51,10 +58,10 @@ public partial class BossQuickBattleHandler : IGameActionHandler
             }
             else
             {
-                // 普通模式，执行3次单独战斗
+                // 普通模式，执行剩余免费次数单独战斗
                 await _jobLogger.LogAsync(userId, Text.T("BossQuickUsingNormal"));
                 
-                for (var i = 0; i < 3; i++)
+                for (var i = 0; i < remaining; i++)
                 {
                     try
                     {
@@ -74,7 +81,7 @@ public partial class BossQuickBattleHandler : IGameActionHandler
                         await LogBattleReward(userId, bossResponse.BattleRewardResult);
 
                         // 延迟一下，避免请求过快
-                        if (i < 2) await Task.Delay(500);
+                        if (i < remaining - 1) await Task.Delay(500);
                     }
                     catch (Exception ex) when (ex.Message.Contains("NotEnoughBossChallengeCount"))
                     {

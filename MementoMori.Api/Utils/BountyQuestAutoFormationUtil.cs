@@ -16,7 +16,8 @@ public static class BountyQuestAutoFormationUtil
         UserSyncData userSyncData,
         GameConfig.BountyQuestAutoConfig bountyQuestConfig,
         bool force = false,
-        bool diamondQuestOnly = false)
+        bool diamondQuestOnly = false,
+        Func<BountyQuestInfo, bool>? questFilter = null)
     {
         var bountyQuestStartInfos = new List<BountyQuestStartInfo>();
         // ongoing quests
@@ -24,6 +25,7 @@ public static class BountyQuestAutoFormationUtil
         foreach (var bountyQuestInfos in getListResponse.BountyQuestInfos
                      .Where(d => !ongoingQuest.Contains(d.BountyQuestId)) // exclude ongoing quests
                      .Where(d => !diamondQuestOnly || (d.BountyQuestType == BountyQuestType.Solo && d.RewardItems.Exists(x => x.IsCurrency()))) // diamond quests only
+                     .Where(d => questFilter == null || questFilter(d))
                      .GroupBy(d => d.BountyQuestType))
         {
             // already used character guids

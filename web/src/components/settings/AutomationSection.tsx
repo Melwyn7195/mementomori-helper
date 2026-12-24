@@ -30,7 +30,13 @@ const simpleSwitches = [
 ] as const;
 
 // 带 Cron 的配置项
-const cronItems = [
+const cronItems: ReadonlyArray<{
+    switchKey: keyof AutoJobModel;
+    cronKey: keyof AutoJobModel;
+    labelKey: string;
+    actionKey?: string;
+}> = [
+    { switchKey: 'autoDailyRoutine', cronKey: 'dailyRoutineJobCron', labelKey: 'AUTO_CRON_DAILY_ROUTINE', actionKey: 'DailyRoutine' },
     { switchKey: 'autoPvp', cronKey: 'pvpJobCron', labelKey: 'AUTO_CRON_PVP' },
     { switchKey: 'autoLegendLeague', cronKey: 'legendLeagueJobCron', labelKey: 'AUTO_CRON_LEGEND_LEAGUE' },
     { switchKey: 'autoLocalRaid', cronKey: 'autoLocalRaidJobCron', labelKey: 'AUTO_CRON_LOCAL_RAID' },
@@ -38,7 +44,7 @@ const cronItems = [
     { switchKey: 'autoChangeGachaRelic', cronKey: 'autoChangeGachaRelicJobCron', labelKey: 'AUTO_CRON_CHANGE_GACHA_RELIC' },
     { switchKey: 'autoDrawGachaRelic', cronKey: 'autoDrawGachaRelicJobCron', labelKey: 'AUTO_CRON_DRAW_GACHA_RELIC' },
     { switchKey: 'autoOpenGuildRaid', cronKey: 'guildRaidBossReleaseCron', labelKey: 'AUTO_CRON_OPEN_GUILD_RAID' },
-] as const;
+];
 
 // Not scheduled; only run from the button (the old version's quick actions)
 const manualActions = ['BountyQuestRemake', 'LegendInheritance', 'MatchlessInheritance'];
@@ -179,15 +185,18 @@ export function AutomationSection({ config, onChange, onResetCron }: AutomationS
                     <div className="space-y-4">
                         <h4 className="text-sm font-semibold text-muted-foreground">{t('AUTO_CRON_TASKS')}</h4>
                         <div className="grid gap-4 sm:grid-cols-1 lg:grid-cols-2">
-                            {cronItems.map(({ switchKey, cronKey, labelKey }) => (
+                            {cronItems.map(({ switchKey, cronKey, labelKey, actionKey }) => (
                                 <div key={switchKey} className="space-y-2 rounded-lg border p-3">
                                     <div className="flex items-center justify-between">
                                         <Label htmlFor={switchKey} className="font-medium">{t(labelKey)}</Label>
-                                        <Switch
-                                            id={switchKey}
-                                            checked={config[switchKey] as boolean}
-                                            onCheckedChange={(checked) => handleSwitchChange(switchKey, checked)}
-                                        />
+                                        <div className="flex items-center gap-1">
+                                            {actionKey && runButton(actionKey)}
+                                            <Switch
+                                                id={switchKey}
+                                                checked={config[switchKey] as boolean}
+                                                onCheckedChange={(checked) => handleSwitchChange(switchKey, checked)}
+                                            />
+                                        </div>
                                     </div>
                                     <div className="flex items-center gap-2">
                                         <div className="flex-1">

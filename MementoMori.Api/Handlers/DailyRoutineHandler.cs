@@ -59,7 +59,7 @@ public partial class DailyRoutineHandler : IGameActionHandler
             _serviceProvider.GetRequiredService<BossQuickBattleHandler>(),
             _serviceProvider.GetRequiredService<InfiniteTowerHandler>(),
             _serviceProvider.GetRequiredService<BountyQuestRewardHandler>(),
-            new FountainOfPrayerRoutineStep(_logger, _jobLogger),
+            new FountainOfPrayerRoutineStep(_logger, _jobLogger, _settingService),
             _serviceProvider.GetRequiredService<ArenaPvpHandler>(),
             _serviceProvider.GetRequiredService<GvgRewardHandler>(),
             _serviceProvider.GetRequiredService<GuildRaidBattleHandler>(),
@@ -98,11 +98,13 @@ public partial class DailyRoutineHandler : IGameActionHandler
     {
         private readonly ILogger _logger;
         private readonly JobLogger _jobLogger;
+        private readonly PlayerSettingService _settingService;
 
-        public FountainOfPrayerRoutineStep(ILogger logger, JobLogger jobLogger)
+        public FountainOfPrayerRoutineStep(ILogger logger, JobLogger jobLogger, PlayerSettingService settingService)
         {
             _logger = logger;
             _jobLogger = jobLogger;
+            _settingService = settingService;
         }
 
         public string ActionName => "Fountain of Prayer (Routine)";
@@ -122,13 +124,15 @@ public partial class DailyRoutineHandler : IGameActionHandler
             var listResponse = await GetListAsync(nm);
             if (listResponse == null) return;
 
-            var emptyConfig = new GameConfig.BountyQuestAutoConfig();
+            var bountyQuestConfig = await _settingService.GetBountyQuestAutoSettingsAsync(userId)
+                ?? new GameConfig.BountyQuestAutoConfig();
+            bountyQuestConfig.TargetItems ??= new();
 
             // 1. Prioritize Diamond and Witch Shard quests first
             var priorityStarts = BountyQuestAutoFormationUtil.CalcAutoFormation(
                 listResponse,
                 nm.UserSyncData!,
-                emptyConfig,
+                bountyQuestConfig,
                 force: true,
                 questFilter: q => q.RewardItems.Exists(r => r.IsCurrency() || r.ItemType == ItemType.CharacterFragment));
 
@@ -137,6 +141,22 @@ public partial class DailyRoutineHandler : IGameActionHandler
                 await DispatchAsync(nm, priorityStarts, userId);
                 listResponse = await GetListAsync(nm);
                 if (listResponse == null) return;
+            }
+
+            // 1b. Dispatch any remaining quests matching saved target items before refreshing
+            if (bountyQuestConfig.TargetItems.Count > 0)
+            {
+                var targetStarts = BountyQuestAutoFormationUtil.CalcAutoFormation(
+                    listResponse,
+                    nm.UserSyncData!,
+                    bountyQuestConfig);
+
+                if (targetStarts.Count > 0)
+                {
+                    await DispatchAsync(nm, targetStarts, userId);
+                    listResponse = await GetListAsync(nm);
+                    if (listResponse == null) return;
+                }
             }
 
             // 2. If any undispatched quests remain, refresh once and dispatch all
@@ -158,7 +178,7 @@ public partial class DailyRoutineHandler : IGameActionHandler
             var remainingStarts = BountyQuestAutoFormationUtil.CalcAutoFormation(
                 listResponse,
                 nm.UserSyncData!,
-                emptyConfig,
+                bountyQuestConfig,
                 force: true);
 
             if (remainingStarts.Count > 0)

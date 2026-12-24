@@ -51,8 +51,9 @@ MementoMori.Ortega.Share.Masters.TextResourceTable.SetLanguageType(isRerollMode 
 });
 
 // Configure FreeSql
+var dbPath = ResolveDatabasePath(builder);
 var fsql = new FreeSql.FreeSqlBuilder()
-    .UseConnectionString(FreeSql.DataType.Sqlite, "Data Source=mementomori.db")
+    .UseConnectionString(FreeSql.DataType.Sqlite, $"Data Source={dbPath}")
     .UseAutoSyncStructure(true) // 自动同步表结构
     .Build();
 
@@ -256,4 +257,42 @@ static void AddUserConfiguration(WebApplicationBuilder builder)
     {
         sources.Add(source);
     }
+}
+
+static string ResolveDatabasePath(WebApplicationBuilder builder)
+{
+    var configuredPath = builder.Configuration["Database:Path"];
+    var dbPath = !string.IsNullOrWhiteSpace(configuredPath)
+        ? Path.GetFullPath(configuredPath)
+        : Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+            "MementoMoriHelper",
+            "mementomori.db");
+
+    var dbDir = Path.GetDirectoryName(dbPath);
+    if (!string.IsNullOrEmpty(dbDir))
+    {
+        Directory.CreateDirectory(dbDir);
+    }
+
+    // Migrate legacy repo-local mementomori.db on first run if the shared DB does not exist yet
+    if (!File.Exists(dbPath))
+    {
+        var legacyCandidates = new[]
+        {
+            Path.Combine(Directory.GetCurrentDirectory(), "mementomori.db"),
+            Path.Combine(builder.Environment.ContentRootPath, "mementomori.db"),
+            Path.Combine(AppContext.BaseDirectory, "mementomori.db")
+        };
+        var legacyDb = legacyCandidates
+            .Select(Path.GetFullPath)
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .FirstOrDefault(p => File.Exists(p) && new FileInfo(p).Length > 0);
+        if (legacyDb != null)
+        {
+            File.Copy(legacyDb, dbPath);
+        }
+    }
+
+    return dbPath;
 }

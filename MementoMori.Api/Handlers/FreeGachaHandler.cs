@@ -67,12 +67,13 @@ public partial class FreeGachaHandler : IGameActionHandler
                 {
                     var userItems = nm.UserSyncData.UserItemDtoInfo.ToList();
 
-                    // 查找可用的免费抽取按钮
+                    // 查找可用的免费抽取按钮（含 Invocation of the Sinful 的 5x 金币选项）
                     var buttonInfo = gachaCaseInfo.GachaButtonInfoList
                         .OrderByDescending(d => d.LotteryCount)
                         .FirstOrDefault(d =>
                             d.ConsumeUserItem == null ||
                             d.ConsumeUserItem.ItemCount == 0 ||
+                            CheckSinfulGoldFivePull(gachaCaseInfo, d, userItems) ||
                             CheckConsumeItem(d, userItems, autoGachaConsumeItems));
 
                     if (buttonInfo == null) continue;
@@ -110,11 +111,29 @@ public partial class FreeGachaHandler : IGameActionHandler
                     }
                     catch (Exception ex)
                     {
+                        ignoredButtonIds.Add(buttonInfo.GachaButtonId);
                         _logger.LogWarning(ex, "扭蛋失败 for user {UserId}", userId);
                     }
                 }
 
                 return false;
+            }
+
+            bool CheckSinfulGoldFivePull(
+                GachaCaseInfo gachaCaseInfo,
+                GachaButtonInfo buttonInfo,
+                List<MementoMori.Ortega.Share.Data.DtoInfo.UserItemDtoInfo> userItems)
+            {
+                if (gachaCaseInfo.GachaCategoryType != GachaCategoryType.Equipment ||
+                    gachaCaseInfo.RemainingDrawGold <= 0 ||
+                    buttonInfo.LotteryCount != 5 ||
+                    buttonInfo.ConsumeUserItem?.ItemType != ItemType.Gold)
+                {
+                    return false;
+                }
+
+                var goldCount = userItems.FirstOrDefault(d => d.ItemType == ItemType.Gold)?.ItemCount ?? 0;
+                return buttonInfo.ConsumeUserItem.ItemCount <= goldCount;
             }
 
             bool CheckConsumeItem(GachaButtonInfo buttonInfo,

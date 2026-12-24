@@ -64,9 +64,7 @@ public static class GameActionRegistry
         typeof(BountyQuestDispatchHandler),
         typeof(ArenaPvpHandler),
         typeof(DungeonBattleHandler),
-        typeof(AutoUseItemsHandler),
         typeof(FreeGachaHandler),
-        typeof(AutoUseItemsHandler), // again on purpose: free gacha can give items that are auto-used
         typeof(CharacterRankUpHandler),
         typeof(EquipmentCastAllHandler),
         // Freebies: 只领不花的奖励
@@ -76,7 +74,8 @@ public static class GameActionRegistry
         typeof(Freebies.PopularityVoteRewardHandler),
         typeof(Freebies.RentalRaidShareRewardHandler),
         typeof(Freebies.EquipmentSynchroMissionHandler),
-        typeof(MissionRewardHandler)
+        typeof(MissionRewardHandler),
+        typeof(AutoUseItemsHandler)
     }.Select(GetActionKey).ToList();
 
     /// <summary>

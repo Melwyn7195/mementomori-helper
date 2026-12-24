@@ -64,7 +64,6 @@ public partial class DailyRoutineHandler : IGameActionHandler
             _serviceProvider.GetRequiredService<AchievementRewardHandler>(),
             _serviceProvider.GetRequiredService<DungeonBattleHandler>(),
             _serviceProvider.GetRequiredService<FreeGachaHandler>(),
-            _serviceProvider.GetRequiredService<AutoUseItemsHandler>(),
             _serviceProvider.GetRequiredService<CharacterRankUpHandler>(),
             _serviceProvider.GetRequiredService<EquipmentCastAllHandler>(),
             _serviceProvider.GetRequiredService<Freebies.CharacterStoryRewardHandler>(),
@@ -73,7 +72,8 @@ public partial class DailyRoutineHandler : IGameActionHandler
             _serviceProvider.GetRequiredService<Freebies.PopularityVoteRewardHandler>(),
             _serviceProvider.GetRequiredService<Freebies.RentalRaidShareRewardHandler>(),
             _serviceProvider.GetRequiredService<Freebies.EquipmentSynchroMissionHandler>(),
-            _serviceProvider.GetRequiredService<MissionRewardHandler>()
+            _serviceProvider.GetRequiredService<MissionRewardHandler>(),
+            _serviceProvider.GetRequiredService<AutoUseItemsHandler>()
         };
 
         await _executor.ExecuteActionsAsync(context, handlers);

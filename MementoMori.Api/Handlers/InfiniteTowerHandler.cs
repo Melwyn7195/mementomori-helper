@@ -5,6 +5,7 @@ using MementoMori.Api.Services;
 using MementoMori.Ortega.Share;
 using MementoMori.Ortega.Share.Data;
 using MementoMori.Ortega.Share.Data.ApiInterface.TowerBattle;
+using MementoMori.Ortega.Share.Data.ApiInterface.User;
 using MementoMori.Ortega.Share.Enums;
 
 namespace MementoMori.Api.Handlers;
@@ -40,7 +41,9 @@ public partial class InfiniteTowerHandler : IGameActionHandler
 
         try
         {
-            var tower = nm.UserSyncData.UserTowerBattleDtoInfos.FirstOrDefault(d => d.TowerType == TowerType.Infinite);
+            // 从服务器刷新最新用户数据，避免使用过期的本地缓存
+            var userData = await nm.SendRequest<GetUserDataRequest, GetUserDataResponse>(new GetUserDataRequest());
+            var tower = userData.UserSyncData.UserTowerBattleDtoInfos.FirstOrDefault(d => d.TowerType == TowerType.Infinite);
             if (tower == null || tower.MaxTowerBattleId <= 0)
             {
                 await _jobLogger.LogAsync(userId, Text.T("TowerInfiniteNoData"));

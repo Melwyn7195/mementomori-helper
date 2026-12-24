@@ -3,6 +3,7 @@ using MementoMori.Api.Services;
 using MementoMori.Ortega.Share;
 using MementoMori.Ortega.Share.Data.ApiInterface.Battle;
 using MementoMori.Ortega.Share.Data.ApiInterface.Quest;
+using MementoMori.Ortega.Share.Data.ApiInterface.User;
 using MementoMori.Ortega.Share.Data.Battle.Result;
 
 namespace MementoMori.Api.Handlers;
@@ -28,8 +29,12 @@ public partial class BossQuickBattleHandler : IGameActionHandler
 
         try
         {
+            // 从服务器刷新最新用户数据，避免使用过期的本地缓存
+            var userData = await nm.SendRequest<GetUserDataRequest, GetUserDataResponse>(new GetUserDataRequest());
+            var bossInfo = userData.UserSyncData.UserBattleBossDtoInfo;
+
             // 获取当前BOSS关卡（扫荡上一关，至少为1）
-            var bossClearMaxQuestId = nm.UserSyncData.UserBattleBossDtoInfo.BossClearMaxQuestId;
+            var bossClearMaxQuestId = bossInfo.BossClearMaxQuestId;
             if (bossClearMaxQuestId <= 0)
             {
                 await _jobLogger.LogAsync(userId, Text.T("BossNotEnoughAttempts"));
@@ -37,10 +42,10 @@ public partial class BossQuickBattleHandler : IGameActionHandler
             }
 
             var targetQuestId = Math.Max(1, bossClearMaxQuestId - 1);
-            var remaining = (int)Math.Max(0, OrtegaConst.BattleBoss.MaxBossBattleFreeCount - nm.UserSyncData.UserBattleBossDtoInfo.BossTodayWinCount);
+            var remaining = (int)Math.Max(0, OrtegaConst.BattleBoss.MaxBossBattleFreeCount - bossInfo.BossTodayWinCount);
             if (remaining <= 0)
             {
-                _logger.LogInformation("Boss quick battle skipped for user {UserId}: no free attempts remaining (BossTodayWinCount={TodayWinCount})", userId, nm.UserSyncData.UserBattleBossDtoInfo.BossTodayWinCount);
+                _logger.LogInformation("Boss quick battle skipped for user {UserId}: no free attempts remaining (BossTodayWinCount={TodayWinCount})", userId, bossInfo.BossTodayWinCount);
                 await _jobLogger.LogAsync(userId, Text.T("BossNotEnoughAttempts"));
                 return;
             }

@@ -136,6 +136,8 @@ export default {
     'SETTINGS_BATTLE_PREFER_CHEST_DESC': 'マス選択時に宝箱のあるパスを優先します',
     'SETTINGS_BATTLE_AUTO_UNEQUIP': '自動装備解除',
     'SETTINGS_BATTLE_AUTO_UNEQUIP_DESC': '特殊イベントで評価を下げるために自動的に装備を解除します (ロジックが必要な場合)',
+    'SETTINGS_BATTLE_SKIP_FLOORS_1_2': '第1〜2層をスキップ',
+    'SETTINGS_BATTLE_SKIP_FLOORS_1_2_DESC': 'スキップ解放時に第1〜2層を自動スキップします（1〜2層のショップやイベントマスは経由しません）',
     'SETTINGS_BATTLE_MAX_RECOVERY': '回復アイテム最大使用回数 (0-99)',
     'SETTINGS_BATTLE_SHOP_TARGETS': 'ダンジョンショップ目標アイテム (割引閾値付き)',
     'SETTINGS_BATTLE_MIN_DISCOUNT': '最低割引: {0}%',

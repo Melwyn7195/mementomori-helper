@@ -136,6 +136,8 @@ export default {
     'SETTINGS_BATTLE_PREFER_CHEST_DESC': '칸 선택 시 보물 상자가 있는 경로를 우선합니다',
     'SETTINGS_BATTLE_AUTO_UNEQUIP': '자동 장비 해제',
     'SETTINGS_BATTLE_AUTO_UNEQUIP_DESC': '특수 이벤트에서 평점을 낮추기 위해 자동으로 장비를 해제합니다 (로직 필요 시)',
+    'SETTINGS_BATTLE_SKIP_FLOORS_1_2': '1~2층 스킵',
+    'SETTINGS_BATTLE_SKIP_FLOORS_1_2_DESC': '스킵 기능이 해금된 경우 1~2층을 자동으로 스킵합니다 (1~2층 상점 및 이벤트 칸 제외)',
     'SETTINGS_BATTLE_MAX_RECOVERY': '회복 아이템 최대 사용 횟수 (0-99)',
     'SETTINGS_BATTLE_SHOP_TARGETS': '던전 상점 목표 아이템 (할인 임계값 포함)',
     'SETTINGS_BATTLE_MIN_DISCOUNT': '최소 할인: {0}%',

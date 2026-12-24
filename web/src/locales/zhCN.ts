@@ -139,6 +139,8 @@ export default {
     'SETTINGS_BATTLE_PREFER_CHEST_DESC': '在选择格子时优先选择带有宝箱的路径',
     'SETTINGS_BATTLE_AUTO_UNEQUIP': '自动脱装',
     'SETTINGS_BATTLE_AUTO_UNEQUIP_DESC': '在特殊事件中自动卸载装备以降低评分 (如果逻辑需要)',
+    'SETTINGS_BATTLE_SKIP_FLOORS_1_2': '跳过第 1-2 层',
+    'SETTINGS_BATTLE_SKIP_FLOORS_1_2_DESC': '在解锁跳过功能时自动跳过第 1-2 层（将略过前两层的商店与事件节点）',
     'SETTINGS_BATTLE_MAX_RECOVERY': '最大使用回复物品次数 (0-99)',
     'SETTINGS_BATTLE_SHOP_TARGETS': '地牢商店目标物品 (带折扣阈值)',
     'SETTINGS_BATTLE_MIN_DISCOUNT': '最低折扣: {0}%',

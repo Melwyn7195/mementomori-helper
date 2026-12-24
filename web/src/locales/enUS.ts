@@ -140,6 +140,8 @@ export default {
     'SETTINGS_BATTLE_PREFER_CHEST_DESC': 'Prioritize paths with treasure chests when selecting tiles',
     'SETTINGS_BATTLE_AUTO_UNEQUIP': 'Auto Unequip',
     'SETTINGS_BATTLE_AUTO_UNEQUIP_DESC': 'Automatically unequip gear in special events to lower rating (if logic requires)',
+    'SETTINGS_BATTLE_SKIP_FLOORS_1_2': 'Skip Floors 1-2',
+    'SETTINGS_BATTLE_SKIP_FLOORS_1_2_DESC': 'Automatically skip Floors 1-2 when unlocked, bypassing Layer 1-2 shops and event nodes',
     'SETTINGS_BATTLE_MAX_RECOVERY': 'Max Recovery Item Uses (0-99)',
     'SETTINGS_BATTLE_SHOP_TARGETS': 'Dungeon Shop Target Items (with discount threshold)',
     'SETTINGS_BATTLE_MIN_DISCOUNT': 'Min Discount: {0}%',

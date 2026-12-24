@@ -301,6 +301,17 @@ export function BattleSection({
                         />
                     </div>
 
+                    <div className="flex items-center justify-between space-x-2 rounded-lg border p-3">
+                        <Label className="flex flex-col space-y-1">
+                            <span>{t('SETTINGS_BATTLE_SKIP_FLOORS_1_2')}</span>
+                            <span className="font-normal text-xs text-muted-foreground text-wrap">{t('SETTINGS_BATTLE_SKIP_FLOORS_1_2_DESC')}</span>
+                        </Label>
+                        <Switch
+                            checked={!!dungeonBattle.skipFloors1And2}
+                            onCheckedChange={(checked) => onUpdateDungeon({ ...dungeonBattle, skipFloors1And2: checked })}
+                        />
+                    </div>
+
                     <div className="space-y-2">
                         <Label>{t('SETTINGS_BATTLE_MAX_RECOVERY')}</Label>
                         <Input

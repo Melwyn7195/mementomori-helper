@@ -10,4 +10,5 @@ export class DungeonBattleConfig {
     preferTreasureChest: boolean;
     maxUseRecoveryItem: number;
     autoRemoveEquipment: boolean;
+    skipFloors1And2?: boolean;
 }

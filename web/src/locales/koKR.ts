@@ -1424,4 +1424,10 @@ export default {
     "GUILD_FAME_LABEL": "길드 명성",
     "GUILD_TOWER_MAX_FLOOR_LABEL": "최고 층",
     "WF_BTN_RECEIVED": "수령 완료",
+    "ACCOUNT_PROXY": "프록시",
+    "ACCOUNT_PROXY_PLACEHOLDER": "http://user:pass@host:port 또는 socks5://host:port",
+    "ACCOUNT_PROXY_HINT": "선택 사항. 비워 두면 직접 연결합니다.",
+    "ACCOUNT_EDIT_PROXY": "프록시 편집",
+    "ACCOUNT_PROXY_UPDATED": "프록시가 업데이트되었습니다",
+    "ACCOUNT_PROXY_UPDATE_FAILED": "프록시 업데이트에 실패했습니다",
 };

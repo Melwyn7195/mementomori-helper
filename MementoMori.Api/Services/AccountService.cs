@@ -22,9 +22,9 @@ public partial class AccountService
         return _accountManager.GetAllAccountInfos();
     }
 
-    public async Task<AccountDto> AddAccountAsync(long userId, string clientKey, string name)
+    public async Task<AccountDto> AddAccountAsync(long userId, string clientKey, string name, string? proxy = null)
     {
-        var account = _accountManager.AddAccount(userId, clientKey, name);
+        var account = _accountManager.AddAccount(userId, clientKey, name, proxy);
         await _settingService.InitializeDefaultSettingsAsync(userId);
         return account;
     }
@@ -32,10 +32,13 @@ public partial class AccountService
     /// <summary>
     /// 添加账号 - 使用密码（引继码）
     /// </summary>
-    public async Task<GetClientKeyResponse> AddAccountWithPasswordAsync(long userId, string password, string name)
+    public async Task<GetClientKeyResponse> AddAccountWithPasswordAsync(long userId, string password, string name, string? proxy = null)
     {
         try
         {
+            // 先校验代理格式，避免无效代理时仍发起网络请求
+            var normalizedProxy = MementoMori.Api.Infrastructure.ProxyParser.Normalize(proxy);
+
             // 获取 ClientKey
             var clientKey = await _credentialService.GetClientKeyAsync(userId, password);
             
@@ -49,7 +52,7 @@ public partial class AccountService
             }
 
             // 添加账号
-            _accountManager.AddAccount(userId, clientKey, name);
+            _accountManager.AddAccount(userId, clientKey, name, normalizedProxy);
             await _settingService.InitializeDefaultSettingsAsync(userId);
 
             return new GetClientKeyResponse
@@ -73,6 +76,11 @@ public partial class AccountService
     public async Task DeleteAccountAsync(long userId)
     {
         await _accountManager.DeleteAccountAsync(userId);
+    }
+
+    public async Task<AccountDto> UpdateProxyAsync(long userId, string? proxy)
+    {
+        return await _accountManager.UpdateProxyAsync(userId, proxy);
     }
 
     public record WorldInfo(long WorldId, long PlayerId, string Name, long PlayerRank, long LastLoginTime, bool Current);

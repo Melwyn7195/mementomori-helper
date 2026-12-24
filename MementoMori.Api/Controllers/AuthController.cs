@@ -35,7 +35,8 @@ public partial class AuthController : ControllerBase
             var account = await _accountService.AddAccountAsync(
                 request.UserId,
                 request.ClientKey,
-                request.Name
+                request.Name,
+                request.Proxy
             );
             return Ok(account);
         }
@@ -57,13 +58,33 @@ public partial class AuthController : ControllerBase
             var result = await _accountService.AddAccountWithPasswordAsync(
                 request.UserId,
                 request.Password,
-                request.Name
+                request.Name,
+                request.Proxy
             );
             return Ok(result);
         }
         catch (Exception ex)
         {
             _logger.LogError(ex, "Failed to add account with password");
+            return BadRequest(new { error = ex.Message });
+        }
+    }
+
+    /// <summary>
+    /// Update or clear an account's proxy
+    /// </summary>
+    [HttpPut("accounts/{userId}/proxy")]
+    [HttpPatch("accounts/{userId}/proxy")]
+    public async Task<ActionResult<AccountDto>> UpdateAccountProxy(long userId, [FromBody] UpdateAccountProxyRequest request)
+    {
+        try
+        {
+            var account = await _accountService.UpdateProxyAsync(userId, request.Proxy);
+            return Ok(account);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Failed to update proxy for account {UserId}", userId);
             return BadRequest(new { error = ex.Message });
         }
     }

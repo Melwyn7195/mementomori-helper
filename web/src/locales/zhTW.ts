@@ -1425,4 +1425,10 @@ export default {
     "GUILD_FAME_LABEL": "公會聲望",
     "GUILD_TOWER_MAX_FLOOR_LABEL": "最高層數",
     "WF_BTN_RECEIVED": "已領取",
+    "ACCOUNT_PROXY": "代理",
+    "ACCOUNT_PROXY_PLACEHOLDER": "http://user:pass@host:port 或 socks5://host:port",
+    "ACCOUNT_PROXY_HINT": "可選，留空表示直連。",
+    "ACCOUNT_EDIT_PROXY": "編輯代理",
+    "ACCOUNT_PROXY_UPDATED": "代理已更新",
+    "ACCOUNT_PROXY_UPDATE_FAILED": "更新代理失敗",
 };

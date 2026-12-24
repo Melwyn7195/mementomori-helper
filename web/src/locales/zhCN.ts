@@ -1453,4 +1453,10 @@ export default {
     "GUILD_TOWER_MAX_FLOOR_LABEL": "最高层数",
     "WF_BTN_RECEIVED": "已领取",
     "WF_DISPATCH_FAILED_DESC": "请稍后再试",
+    "ACCOUNT_PROXY": "代理",
+    "ACCOUNT_PROXY_PLACEHOLDER": "http://user:pass@host:port 或 socks5://host:port",
+    "ACCOUNT_PROXY_HINT": "可选，留空表示直连。",
+    "ACCOUNT_EDIT_PROXY": "编辑代理",
+    "ACCOUNT_PROXY_UPDATED": "代理已更新",
+    "ACCOUNT_PROXY_UPDATE_FAILED": "更新代理失败",
 };

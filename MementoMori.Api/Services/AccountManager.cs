@@ -59,6 +59,15 @@ public partial class AccountManager
                 networkManager.UserId = id;
                 networkManager.SessionLost += () => UpdateLoginStatus(id, false);
 
+                // 配置每账号代理（必须在发送任何请求前设置）
+                var (webProxy, redactedProxy) = ProxyParser.Parse(entity.Proxy);
+                if (webProxy != null)
+                {
+                    networkManager.MoriHttpClientHandler.Proxy = webProxy;
+                    networkManager.MoriHttpClientHandler.UseProxy = true;
+                    _logger.LogInformation("Configured proxy for user {UserId}: {Proxy}", id, redactedProxy);
+                }
+
                 // 恢复持久化的 AccessToken（若存在）
                 if (!string.IsNullOrWhiteSpace(entity.OrtegaAccessToken))
                 {
@@ -166,8 +175,10 @@ public partial class AccountManager
     /// <summary>
     /// 添加账户信息
     /// </summary>
-    public AccountDto AddAccount(long userId, string clientKey, string name)
+    public AccountDto AddAccount(long userId, string clientKey, string name, string? proxy = null)
     {
+        var normalizedProxy = ProxyParser.Normalize(proxy);
+
         if (_fsql.Select<AccountEntity>().Where(a => a.UserId == userId).Any())
         {
             throw new InvalidOperationException($"Account {userId} already exists");
@@ -177,12 +188,60 @@ public partial class AccountManager
         {
             UserId = userId,
             ClientKey = clientKey,
-            Name = name
+            Name = name,
+            Proxy = normalizedProxy
         };
 
         _fsql.Insert(entity).ExecuteAffrows();
 
         return MapToDto(entity);
+    }
+
+    /// <summary>
+    /// 更新或清除账号代理，并立即重建活跃账户上下文使新代理生效
+    /// </summary>
+    public async Task<AccountDto> UpdateProxyAsync(long userId, string? proxy)
+    {
+        var normalizedProxy = ProxyParser.Normalize(proxy);
+
+        var entity = await _fsql.Select<AccountEntity>()
+            .Where(a => a.UserId == userId)
+            .FirstAsync();
+
+        if (entity == null)
+        {
+            throw new InvalidOperationException($"Account {userId} not found in database");
+        }
+
+        await _fsql.Update<AccountEntity>()
+            .Set(a => a.Proxy, normalizedProxy)
+            .Where(a => a.UserId == userId)
+            .ExecuteAffrowsAsync();
+
+        var wasLoggedIn = false;
+        if (_activeAccounts.TryRemove(userId, out var lazyContext) && lazyContext.IsValueCreated)
+        {
+            try
+            {
+                var oldContext = await lazyContext.Value;
+                wasLoggedIn = oldContext.AccountInfo.IsLoggedIn;
+                oldContext.NetworkManager?.Dispose();
+            }
+            catch (Exception ex)
+            {
+                _logger.LogWarning(ex, "Failed to dispose old account context for user {UserId} during proxy update", userId);
+            }
+        }
+
+        _logger.LogInformation("Updated proxy for user {UserId} to {Proxy}", userId, ProxyParser.Redact(normalizedProxy));
+
+        var newContext = await GetOrCreateAsync(userId);
+        if (wasLoggedIn)
+        {
+            newContext.AccountInfo.IsLoggedIn = true;
+        }
+
+        return newContext.AccountInfo;
     }
 
     /// <summary>
@@ -281,6 +340,7 @@ public partial class AccountManager
             Name = entity.Name,
             LastLoginTime = entity.LastLoginTime,
             CurrentWorldId = entity.CurrentWorldId,
+            Proxy = entity.Proxy,
             IsLoggedIn = false // 初始状态为未登录，由 UpdateLoginStatus 或内存状态决定
         };
     }

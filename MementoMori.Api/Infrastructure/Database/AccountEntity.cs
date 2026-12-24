@@ -53,4 +53,9 @@ public class AccountEntity
     /// Ortega 设备唯一标识（用于避免异地设备会话冲突）
     /// </summary>
     public string OrtegaUuid { get; set; } = string.Empty;
+
+    /// <summary>
+    /// 每账号代理地址 (http:// 或 socks5://, 可选)
+    /// </summary>
+    public string? Proxy { get; set; }
 }

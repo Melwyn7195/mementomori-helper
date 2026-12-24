@@ -1457,4 +1457,10 @@ export default {
     "GUILD_FAME_LABEL": "Guild fame",
     "GUILD_TOWER_MAX_FLOOR_LABEL": "Max floor",
     "WF_BTN_RECEIVED": "Received",
+    "ACCOUNT_PROXY": "Proxy",
+    "ACCOUNT_PROXY_PLACEHOLDER": "http://user:pass@host:port or socks5://host:port",
+    "ACCOUNT_PROXY_HINT": "Optional. Leave blank for direct connection.",
+    "ACCOUNT_EDIT_PROXY": "Edit Proxy",
+    "ACCOUNT_PROXY_UPDATED": "Proxy updated",
+    "ACCOUNT_PROXY_UPDATE_FAILED": "Failed to update proxy",
 };

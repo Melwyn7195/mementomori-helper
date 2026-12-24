@@ -7,4 +7,5 @@ export class AddAccountWithPasswordRequest {
     name: string = "";
     userId: number;
     password: string = "";
+    proxy?: string | null;
 }

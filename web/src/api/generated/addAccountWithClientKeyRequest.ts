@@ -7,4 +7,5 @@ export class AddAccountWithClientKeyRequest {
     name: string = "";
     userId: number;
     clientKey: string = "";
+    proxy?: string | null;
 }

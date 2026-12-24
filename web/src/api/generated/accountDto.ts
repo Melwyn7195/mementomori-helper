@@ -10,4 +10,5 @@ export class AccountDto {
     isLoggedIn: boolean;
     lastLoginTime: Date;
     currentWorldId: number;
+    proxy?: string | null;
 }

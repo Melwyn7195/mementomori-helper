@@ -36,6 +36,7 @@ export function AddAccountDialog({
     const [userId, setUserId] = useState('');
     const [clientKey, setClientKey] = useState('');
     const [password, setPassword] = useState('');
+    const [proxy, setProxy] = useState('');
     const [isLoading, setIsLoading] = useState(false);
 
     const { addAccount } = useAccountStore();
@@ -71,6 +72,7 @@ export function AddAccountDialog({
                     name,
                     userId: parseInt(userId),
                     clientKey,
+                    proxy: proxy.trim() || undefined,
                 });
 
                 addAccount(account);
@@ -92,6 +94,7 @@ export function AddAccountDialog({
                     name,
                     userId: parseInt(userId),
                     password,
+                    proxy: proxy.trim() || undefined,
                 });
 
                 if (result.success && result.clientKey) {
@@ -116,6 +119,7 @@ export function AddAccountDialog({
             setUserId('');
             setClientKey('');
             setPassword('');
+            setProxy('');
         } catch (error) {
             console.error('Failed to add account:', error);
             toast({
@@ -222,6 +226,19 @@ export function AddAccountDialog({
                             </div>
                         </TabsContent>
                     </Tabs>
+
+                    <div className="space-y-2 mt-4">
+                        <Label htmlFor="account-proxy">{t('ACCOUNT_PROXY')}</Label>
+                        <Input
+                            id="account-proxy"
+                            placeholder={t('ACCOUNT_PROXY_PLACEHOLDER')}
+                            value={proxy}
+                            onChange={(e) => setProxy(e.target.value)}
+                        />
+                        <p className="text-xs text-muted-foreground">
+                            {t('ACCOUNT_PROXY_HINT')}
+                        </p>
+                    </div>
 
                     <DialogFooter className="mt-6">
                         <Button

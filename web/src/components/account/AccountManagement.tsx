@@ -15,6 +15,16 @@ import {
     AlertDialogHeader,
     AlertDialogTitle,
 } from '@/components/ui/alert-dialog';
+import {
+    Dialog,
+    DialogContent,
+    DialogDescription,
+    DialogFooter,
+    DialogHeader,
+    DialogTitle,
+} from '@/components/ui/dialog';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
 import { WorldSelect } from './WorldSelect';
 import { Badge } from '@/components/ui/badge';
 import {
@@ -23,7 +33,7 @@ import {
     DropdownMenuItem,
     DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
-import { Loader2, MoreVertical, Plus, Trash2, LogIn, ArrowRight, Copy, RefreshCw, UserPlus } from 'lucide-react';
+import { Loader2, MoreVertical, Plus, Trash2, LogIn, ArrowRight, Copy, RefreshCw, UserPlus, Globe } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { useTranslation } from '@/hooks/useTranslation';
 import { useLocalizationStore } from '@/store/localization-store';
@@ -34,6 +44,9 @@ export function AccountManagement() {
     const [showAddDialog, setShowAddDialog] = useState(false);
     const [deleteUserId, setDeleteUserId] = useState<number | null>(null);
     const [loginLoading, setLoginLoading] = useState<number | null>(null);
+    const [proxyAccount, setProxyAccount] = useState<{ userId: number; name: string } | null>(null);
+    const [proxyInput, setProxyInput] = useState('');
+    const [proxySaving, setProxySaving] = useState(false);
     const { toast } = useToast();
     const { t } = useTranslation();
     const currentLanguage = useLocalizationStore((state) => state.currentLanguage);
@@ -158,6 +171,42 @@ export function AccountManagement() {
         } catch { /* 剪贴板不可用就算了 */ }
     };
 
+    const redactProxy = (proxy?: string | null) => {
+        if (!proxy) return '';
+        return proxy.replace(/:\/\/([^:@]+):([^@]+)@/, '://$1:***@');
+    };
+
+    const openProxyDialog = (userId: number, name: string, proxy?: string | null) => {
+        setProxyAccount({ userId, name });
+        setProxyInput(proxy ?? '');
+    };
+
+    const handleSaveProxy = async (e: React.FormEvent) => {
+        e.preventDefault();
+        if (!proxyAccount) return;
+
+        try {
+            setProxySaving(true);
+            await accountApi.updateProxy(proxyAccount.userId, proxyInput.trim() || null);
+            await loadAccounts();
+            toast({
+                title: t('ACCOUNT_SUCCESS'),
+                description: t('ACCOUNT_PROXY_UPDATED'),
+            });
+            setProxyAccount(null);
+        } catch (error: any) {
+            console.error('Failed to update proxy:', error);
+            const message = error?.response?.data?.error || (error instanceof Error ? error.message : t('ACCOUNT_PROXY_UPDATE_FAILED'));
+            toast({
+                title: t('ACCOUNT_ERROR'),
+                description: message,
+                variant: 'destructive',
+            });
+        } finally {
+            setProxySaving(false);
+        }
+    };
+
     // 一个主按钮: 已登录 → 打开; 没登录 → 登录后直接进主页
     const openAccount = async (userId: number, clientKey: string, isLoggedIn: boolean) => {
         if (isLoggedIn) return handleEnterAccount(userId);
@@ -236,6 +285,17 @@ export function AccountManagement() {
                                                 {account.lastLoginTime && (
                                                     <span className="text-xs">{t('ACCOUNT_LAST_LOGIN', [formatLastLogin(account.lastLoginTime)])}</span>
                                                 )}
+                                                {account.proxy && (
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => openProxyDialog(account.userId, account.name, account.proxy)}
+                                                        className="inline-flex items-center gap-1 rounded bg-muted px-1.5 py-0.5 font-mono text-xs hover:bg-accent hover:text-foreground"
+                                                        title={t('ACCOUNT_EDIT_PROXY')}
+                                                    >
+                                                        <Globe className="h-3 w-3" />
+                                                        {redactProxy(account.proxy)}
+                                                    </button>
+                                                )}
                                             </div>
                                         </div>
 
@@ -260,6 +320,10 @@ export function AccountManagement() {
                                                         <RefreshCw className="mr-2 h-4 w-4" />
                                                         {t('ACCOUNT_RELOGIN')}
                                                     </DropdownMenuItem>
+                                                    <DropdownMenuItem onClick={() => openProxyDialog(account.userId, account.name, account.proxy)}>
+                                                        <Globe className="mr-2 h-4 w-4" />
+                                                        {t('ACCOUNT_EDIT_PROXY')}
+                                                    </DropdownMenuItem>
                                                     <DropdownMenuItem className="text-destructive" onClick={() => setDeleteUserId(account.userId)}>
                                                         <Trash2 className="mr-2 h-4 w-4" />
                                                         {t('ACCOUNT_REMOVE')}
@@ -279,6 +343,45 @@ export function AccountManagement() {
                 open={showAddDialog}
                 onOpenChange={setShowAddDialog}
             />
+
+            <Dialog open={!!proxyAccount} onOpenChange={(open) => !open && setProxyAccount(null)}>
+                <DialogContent className="sm:max-w-[460px]">
+                    <DialogHeader>
+                        <DialogTitle>{t('ACCOUNT_EDIT_PROXY')}</DialogTitle>
+                        <DialogDescription>
+                            {proxyAccount ? `${proxyAccount.name} (ID ${proxyAccount.userId})` : ''}
+                        </DialogDescription>
+                    </DialogHeader>
+                    <form onSubmit={handleSaveProxy} className="space-y-4">
+                        <div className="space-y-2">
+                            <Label htmlFor="edit-account-proxy">{t('ACCOUNT_PROXY')}</Label>
+                            <Input
+                                id="edit-account-proxy"
+                                placeholder={t('ACCOUNT_PROXY_PLACEHOLDER')}
+                                value={proxyInput}
+                                onChange={(e) => setProxyInput(e.target.value)}
+                            />
+                            <p className="text-xs text-muted-foreground">
+                                {t('ACCOUNT_PROXY_HINT')}
+                            </p>
+                        </div>
+                        <DialogFooter>
+                            <Button
+                                type="button"
+                                variant="outline"
+                                onClick={() => setProxyAccount(null)}
+                                disabled={proxySaving}
+                            >
+                                {t('[CommonCancelLabel]')}
+                            </Button>
+                            <Button type="submit" disabled={proxySaving}>
+                                {proxySaving && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+                                {t('AP_SAVE')}
+                            </Button>
+                        </DialogFooter>
+                    </form>
+                </DialogContent>
+            </Dialog>
 
             <AlertDialog open={!!deleteUserId} onOpenChange={() => setDeleteUserId(null)}>
                 <AlertDialogContent>

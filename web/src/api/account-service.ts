@@ -75,6 +75,17 @@ export const accountApi = {
     },
 
     /**
+     * 更新或清除账号代理
+     */
+    updateProxy: async (userId: number, proxy: string | null): Promise<AccountDto> => {
+        const response = await apiClient.put<AccountDto>(
+            `/api/auth/accounts/${userId}/proxy`,
+            { proxy }
+        );
+        return response.data;
+    },
+
+    /**
      * 登录到游戏
      */
     login: async (request: LoginRequest): Promise<LoginResult> => {

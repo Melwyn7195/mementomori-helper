@@ -1424,4 +1424,10 @@ export default {
     "GUILD_FAME_LABEL": "ギルド名声",
     "GUILD_TOWER_MAX_FLOOR_LABEL": "最高階",
     "WF_BTN_RECEIVED": "受け取り済み",
+    "ACCOUNT_PROXY": "プロキシ",
+    "ACCOUNT_PROXY_PLACEHOLDER": "http://user:pass@host:port または socks5://host:port",
+    "ACCOUNT_PROXY_HINT": "任意。空欄の場合は直接接続します。",
+    "ACCOUNT_EDIT_PROXY": "プロキシを編集",
+    "ACCOUNT_PROXY_UPDATED": "プロキシを更新しました",
+    "ACCOUNT_PROXY_UPDATE_FAILED": "プロキシの更新に失敗しました",
 };

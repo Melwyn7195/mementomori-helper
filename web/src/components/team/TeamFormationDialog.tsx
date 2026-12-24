@@ -7,10 +7,15 @@ import { Checkbox } from '@/components/ui/checkbox';
 import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { CharacterIcon } from '@/components/character/CharacterIcon';
-import { toCharacterInfo, type TierRow } from '@/api/autopilot-service';
+import { type TierRow } from '@/api/autopilot-service';
 import ortegaClient from '@/api/ortega-client';
 import { DeckUseContentType } from '@/api/generated/deckUseContentType';
+import { CharacterRarityFlags } from '@/api/generated/characterRarityFlags';
+import type { CharacterMB } from '@/api/generated/characterMB';
+import type { UserCharacterDtoInfo } from '@/api/generated/userCharacterDtoInfo';
+import type { UserCharacterInfo } from '@/api/generated/userCharacterInfo';
 import type { UserDeckDtoInfo } from '@/api/generated/userDeckDtoInfo';
+import { useMasterTable } from '@/hooks/useMasterData';
 import { useAccountStore } from '@/store/accountStore';
 import { useToast } from '@/hooks/use-toast';
 import { useTranslation } from '@/hooks/useTranslation';
@@ -27,6 +32,30 @@ const DECK_OPTIONS: { type: DeckUseContentType; labelKey: string }[] = [
 ];
 
 const SLOT_COUNT = 5;
+
+const RARITY_MAX_LEVEL: Partial<Record<CharacterRarityFlags, number>> = {
+    [CharacterRarityFlags.N]: 100,
+    [CharacterRarityFlags.R]: 100,
+    [CharacterRarityFlags.RPlus]: 100,
+    [CharacterRarityFlags.SR]: 100,
+    [CharacterRarityFlags.SRPlus]: 120,
+    [CharacterRarityFlags.SSR]: 140,
+    [CharacterRarityFlags.SSRPlus]: 160,
+    [CharacterRarityFlags.UR]: 180,
+    [CharacterRarityFlags.URPlus]: 200,
+    [CharacterRarityFlags.LR]: 240,
+};
+
+interface EditableCharacter {
+    guid: string;
+    characterId: number;
+    name: string;
+    tier: string | null;
+    level: number;
+    linked: boolean;
+    rarityFlags: CharacterRarityFlags;
+    dto: UserCharacterInfo;
+}
 
 function readDeckSlots(deck: UserDeckDtoInfo | undefined): (string | null)[] {
     if (!deck) return Array(SLOT_COUNT).fill(null);
@@ -52,6 +81,7 @@ export function TeamFormationDialog({ open, onOpenChange, rows, onSaved }: TeamF
     const { toast } = useToast();
     const userId = useAccountStore((s) => s.currentAccountId);
     const userSyncData = useAccountStore((s) => (s.currentAccountId ? s.userSyncDataByAccountId[s.currentAccountId] : null));
+    const { data: characterTable } = useMasterTable<CharacterMB>('CharacterTable');
 
     const [selectedDeck, setSelectedDeck] = useState<DeckUseContentType>(DeckUseContentType.Boss);
     const [slots, setSlots] = useState<(string | null)[]>(() => Array(SLOT_COUNT).fill(null));
@@ -61,20 +91,90 @@ export function TeamFormationDialog({ open, onOpenChange, rows, onSaved }: TeamF
     const [saving, setSaving] = useState(false);
     const [loadingDecks, setLoadingDecks] = useState(false);
 
-    const byGuid = useMemo(() => new Map(rows.map((r) => [r.guid, r])), [rows]);
-
-    // Ensure UserSyncData is loaded when the dialog opens
+    // Always refresh UserSyncData when the dialog opens so levels/links/decks are up to date
     useEffect(() => {
-        if (!open || userSyncData?.userDeckDtoInfos) return;
+        if (!open) return;
         let cancelled = false;
-        setLoadingDecks(true);
+        const hasCached = Boolean(userSyncData?.userDeckDtoInfos && userSyncData?.userCharacterDtoInfos);
+        if (!hasCached) setLoadingDecks(true);
         ortegaClient.user.getUserData({})
             .catch(() => {})
             .finally(() => {
                 if (!cancelled) setLoadingDecks(false);
             });
         return () => { cancelled = true; };
-    }, [open, userSyncData]);
+    }, [open]);
+
+    const characters = useMemo<EditableCharacter[]>(() => {
+        const tierByCharId = new Map<number, string | null>();
+        const nameByCharId = new Map<number, string>();
+        for (const r of rows) {
+            tierByCharId.set(r.characterId, r.tier);
+            nameByCharId.set(r.characterId, r.name);
+        }
+
+        const charMbById = new Map<number, CharacterMB>();
+        for (const mb of characterTable ?? []) {
+            charMbById.set(mb.id, mb);
+        }
+
+        const linkGuids = new Set(
+            (userSyncData?.userLevelLinkMemberDtoInfos ?? []).map((m) => m.userCharacterGuid)
+        );
+        const partyLevel = userSyncData?.userLevelLinkDtoInfo?.partyLevel ?? 0;
+
+        const owned = userSyncData?.userCharacterDtoInfos ?? [];
+        if (owned.length === 0) {
+            return rows.map((r) => ({
+                guid: r.guid,
+                characterId: r.characterId,
+                name: r.name,
+                tier: r.tier,
+                level: r.level,
+                linked: r.linked,
+                rarityFlags: r.rarityFlags,
+                dto: {
+                    guid: r.guid,
+                    playerId: 0,
+                    characterId: r.characterId,
+                    level: r.level,
+                    exp: 0,
+                    rarityFlags: r.rarityFlags,
+                    isLocked: false,
+                    subLevel: 0,
+                },
+            }));
+        }
+
+        return owned
+            .map((dto) => {
+                const mb = charMbById.get(dto.characterId);
+                const name = nameByCharId.get(dto.characterId) || (mb ? t(mb.nameKey) : `#${dto.characterId}`);
+                const linked = linkGuids.has(dto.guid);
+                const maxLv = dto.rarityFlags >= CharacterRarityFlags.LR
+                    ? partyLevel
+                    : (RARITY_MAX_LEVEL[dto.rarityFlags] ?? partyLevel);
+                const level = linked ? Math.max(dto.level, Math.min(partyLevel, maxLv)) : dto.level;
+                return {
+                    guid: dto.guid,
+                    characterId: dto.characterId,
+                    name,
+                    tier: tierByCharId.get(dto.characterId) ?? null,
+                    level,
+                    linked,
+                    rarityFlags: dto.rarityFlags,
+                    dto: { ...dto, subLevel: 0 },
+                };
+            })
+            .sort((a, b) =>
+                (b.linked ? 1 : 0) - (a.linked ? 1 : 0) ||
+                b.level - a.level ||
+                b.rarityFlags - a.rarityFlags ||
+                a.name.localeCompare(b.name)
+            );
+    }, [rows, characterTable, userSyncData, t]);
+
+    const byGuid = useMemo(() => new Map(characters.map((c) => [c.guid, c])), [characters]);
 
     // Sync slots whenever dialog opens or selectedDeck changes
     useEffect(() => {
@@ -86,23 +186,23 @@ export function TeamFormationDialog({ open, onOpenChange, rows, onSaved }: TeamF
         setActiveSlot(firstEmpty >= 0 ? firstEmpty : 0);
     }, [open, selectedDeck, userSyncData]);
 
-    const filteredRows = useMemo(() => {
+    const filteredCharacters = useMemo(() => {
         const q = query.trim().toLowerCase();
-        return rows.filter((r) => !q || r.name.toLowerCase().includes(q));
-    }, [rows, query]);
+        return characters.filter((c) => !q || c.name.toLowerCase().includes(q));
+    }, [characters, query]);
 
     const assignedCharacterIds = useMemo(() => {
         const ids = new Map<number, number>();
         slots.forEach((guid, idx) => {
             if (!guid) return;
-            const row = byGuid.get(guid);
-            if (row) ids.set(row.characterId, idx);
+            const char = byGuid.get(guid);
+            if (char) ids.set(char.characterId, idx);
         });
         return ids;
     }, [slots, byGuid]);
 
-    const handlePickCharacter = (row: TierRow) => {
-        const existingIdx = slots.indexOf(row.guid);
+    const handlePickCharacter = (char: EditableCharacter) => {
+        const existingIdx = slots.indexOf(char.guid);
         if (existingIdx >= 0) {
             const next = [...slots];
             next[existingIdx] = null;
@@ -113,7 +213,7 @@ export function TeamFormationDialog({ open, onOpenChange, rows, onSaved }: TeamF
 
         const next = [...slots];
         // Prevent duplicate characterId in the same formation by replacing that slot
-        const sameCharIdx = assignedCharacterIds.get(row.characterId);
+        const sameCharIdx = assignedCharacterIds.get(char.characterId);
         let targetIdx = activeSlot;
         if (sameCharIdx !== undefined) {
             targetIdx = sameCharIdx;
@@ -122,7 +222,7 @@ export function TeamFormationDialog({ open, onOpenChange, rows, onSaved }: TeamF
             if (firstEmpty >= 0) targetIdx = firstEmpty;
         }
 
-        next[targetIdx] = row.guid;
+        next[targetIdx] = char.guid;
         setSlots(next);
 
         const nextEmpty = next.findIndex((g) => g === null);
@@ -154,6 +254,10 @@ export function TeamFormationDialog({ open, onOpenChange, rows, onSaved }: TeamF
             const targets = applyAll ? DECK_OPTIONS.map((d) => d.type) : [selectedDeck];
             for (const deckType of targets) {
                 const existing = userSyncData?.userDeckDtoInfos?.find((d) => d.deckUseContentType === deckType);
+                const existingGuids = readDeckSlots(existing).filter((g): g is string => g !== null);
+                if (existingGuids.length === guids.length && existingGuids.every((g, i) => g === guids[i])) {
+                    continue;
+                }
                 await ortegaClient.user.saveUsedDeck({
                     copyPlayerId: 0,
                     deckUseContentType: deckType,
@@ -238,10 +342,12 @@ export function TeamFormationDialog({ open, onOpenChange, rows, onSaved }: TeamF
                                                 >
                                                     <X className="h-3.5 w-3.5" />
                                                 </button>
-                                                <CharacterIcon userCharacterInfo={toCharacterInfo(char)} size={44} />
+                                                <CharacterIcon userCharacterInfo={char.dto} size={44} userSyncData={userSyncData} />
                                                 <div className="mt-1 w-full">
                                                     <p className="truncate text-xs font-medium">{char.name}</p>
-                                                    <p className="text-[10px] tabular-nums text-muted-foreground">Lv{char.level}</p>
+                                                    <p className="text-[10px] tabular-nums text-muted-foreground">
+                                                        Lv{char.level}{char.linked ? ` · ${t('TT_LINKED')}` : ''}
+                                                    </p>
                                                 </div>
                                                 <div className="mt-1 flex items-center gap-1">
                                                     <Button
@@ -292,24 +398,26 @@ export function TeamFormationDialog({ open, onOpenChange, rows, onSaved }: TeamF
                         </div>
 
                         <div className="grid max-h-60 grid-cols-2 gap-1.5 overflow-y-auto rounded-lg border p-2 sm:grid-cols-3">
-                            {filteredRows.map((row) => {
-                                const slotIdx = slots.indexOf(row.guid);
+                            {filteredCharacters.map((char) => {
+                                const slotIdx = slots.indexOf(char.guid);
                                 const selected = slotIdx >= 0;
                                 return (
                                     <button
-                                        key={row.guid}
+                                        key={char.guid}
                                         type="button"
-                                        onClick={() => handlePickCharacter(row)}
+                                        onClick={() => handlePickCharacter(char)}
                                         className={cn(
                                             'flex items-center gap-2 rounded-md border p-1.5 text-left text-xs transition-colors',
                                             selected ? 'border-primary bg-primary/10' : 'hover:bg-muted/60'
                                         )}
                                     >
-                                        <CharacterIcon userCharacterInfo={toCharacterInfo(row)} size={34} />
+                                        <CharacterIcon userCharacterInfo={char.dto} size={34} userSyncData={userSyncData} />
                                         <div className="min-w-0 flex-1">
-                                            <p className="truncate font-medium">{row.name}</p>
+                                            <p className="truncate font-medium">{char.name}</p>
                                             <p className="text-[11px] tabular-nums text-muted-foreground">
-                                                Lv{row.level}{row.tier ? ` · ${row.tier}` : ''}
+                                                Lv{char.level}
+                                                {char.linked ? ` · ${t('TT_LINKED')}` : ''}
+                                                {char.tier ? ` · ${char.tier}` : ''}
                                             </p>
                                         </div>
                                         {selected && (

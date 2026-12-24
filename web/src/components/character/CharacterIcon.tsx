@@ -20,18 +20,21 @@ const getLevelLinkLevel = (
 
     const partyLevel = userSyncData.userLevelLinkDtoInfo.partyLevel;
     const maxLevelMap: Partial<Record<CharacterRarityFlags, number>> = {
-        [CharacterRarityFlags.N]: 20,
-        [CharacterRarityFlags.R]: 40,
-        [CharacterRarityFlags.RPlus]: 60,
-        [CharacterRarityFlags.SR]: 80,
-        [CharacterRarityFlags.SRPlus]: 100,
-        [CharacterRarityFlags.SSR]: 120,
-        [CharacterRarityFlags.SSRPlus]: 140,
-        [CharacterRarityFlags.UR]: 160,
-        [CharacterRarityFlags.URPlus]: 180,
+        [CharacterRarityFlags.N]: 100,
+        [CharacterRarityFlags.R]: 100,
+        [CharacterRarityFlags.RPlus]: 100,
+        [CharacterRarityFlags.SR]: 100,
+        [CharacterRarityFlags.SRPlus]: 120,
+        [CharacterRarityFlags.SSR]: 140,
+        [CharacterRarityFlags.SSRPlus]: 160,
+        [CharacterRarityFlags.UR]: 180,
+        [CharacterRarityFlags.URPlus]: 200,
         [CharacterRarityFlags.LR]: 240,
     };
 
+    if (characterRarity >= CharacterRarityFlags.LR) {
+        return partyLevel;
+    }
     const maxLevel = maxLevelMap[characterRarity] ?? partyLevel;
     return Math.min(maxLevel, partyLevel);
 };
@@ -57,7 +60,7 @@ export function CharacterIcon({ userCharacterInfo, size = 128, userSyncData }: C
         if (!levelLinkMember) {
             return { level: userCharacterInfo.level, isLevelLink: false };
         }
-        const rarity = characterMasterFromStore?.rarityFlags ?? userCharacterInfo.rarityFlags;
+        const rarity = userCharacterInfo.rarityFlags || characterMasterFromStore?.rarityFlags || CharacterRarityFlags.None;
         const level = getLevelLinkLevel(userSyncData, rarity);
         return { level, isLevelLink: true };
     }, [userSyncData, userCharacterInfo.guid, userCharacterInfo.level, userCharacterInfo.rarityFlags, characterMasterFromStore]);

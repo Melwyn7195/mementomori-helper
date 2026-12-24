@@ -355,6 +355,9 @@ export function TimeSpaceCavePage() {
         if (type === DungeonBattleGridType.BattleElite) {
             return 'text-orange-500';
         }
+        if (type === DungeonBattleGridType.TreasureChest) {
+            return 'text-amber-500';
+        }
         return 'text-green-500';
     };
 
@@ -426,7 +429,8 @@ export function TimeSpaceCavePage() {
             DungeonBattleGridType.BattleAndRelicReinforce,
             DungeonBattleGridType.EventBattleNormal,
             DungeonBattleGridType.EventBattleElite,
-            DungeonBattleGridType.EventBattleSpecial
+            DungeonBattleGridType.EventBattleSpecial,
+            DungeonBattleGridType.TreasureChest
         ].includes(type);
     };
 

@@ -41,11 +41,13 @@ public partial class InfiniteTowerHandler : IGameActionHandler
         try
         {
             var tower = nm.UserSyncData.UserTowerBattleDtoInfos.FirstOrDefault(d => d.TowerType == TowerType.Infinite);
-            if (tower == null)
+            if (tower == null || tower.MaxTowerBattleId <= 0)
             {
                 await _jobLogger.LogAsync(userId, Text.T("TowerInfiniteNoData"));
                 return;
             }
+
+            var targetFloorId = Math.Max(1, tower.MaxTowerBattleId - 1);
 
             // 检查是否有快速战斗资格
             var isBossBattleQuickAvailable = IsBossBattleQuickAvailable(nm.UserSyncData);
@@ -57,6 +59,7 @@ public partial class InfiniteTowerHandler : IGameActionHandler
 
             // 每天 3 次免费, 只用剩下的 (以前固定传 3, 当天打过就报错)
             var remaining = 3 - tower.TodayBattleCount;
+            _logger.LogInformation("Infinite tower battle for user {UserId}: TargetFloorId={TargetFloorId}, MaxTowerBattleId={MaxFloorId}, Remaining={Remaining}, QuickAvailable={QuickAvailable}", userId, targetFloorId, tower.MaxTowerBattleId, remaining, isBossBattleQuickAvailable);
             if (remaining <= 0)
             {
                 await _jobLogger.LogAsync(userId, Text.T("TowerInfiniteUsedUp"));
@@ -68,7 +71,7 @@ public partial class InfiniteTowerHandler : IGameActionHandler
                     new TowerBattleQuickRequest
                     {
                         TargetTowerType = TowerType.Infinite,
-                        TowerBattleQuestId = tower.MaxTowerBattleId,
+                        TowerBattleQuestId = targetFloorId,
                         QuickCount = remaining
                     });
                 var spent = diamonds - nm.UserSyncData.GetUserItemCount(ItemType.CurrencyFree, isAnyCurrency: true);
@@ -83,7 +86,7 @@ public partial class InfiniteTowerHandler : IGameActionHandler
                         new StartRequest
                         {
                             TargetTowerType = TowerType.Infinite,
-                            TowerBattleQuestId = tower.MaxTowerBattleId
+                            TowerBattleQuestId = targetFloorId
                         });
                 }
                 await _jobLogger.LogAsync(userId, Text.T("TowerInfiniteNormalDone"));

@@ -28,17 +28,26 @@ public partial class BossQuickBattleHandler : IGameActionHandler
 
         try
         {
-            // 获取当前BOSS关卡
+            // 获取当前BOSS关卡（扫荡上一关，至少为1）
             var bossClearMaxQuestId = nm.UserSyncData.UserBattleBossDtoInfo.BossClearMaxQuestId;
+            if (bossClearMaxQuestId <= 0)
+            {
+                await _jobLogger.LogAsync(userId, Text.T("BossNotEnoughAttempts"));
+                return;
+            }
+
+            var targetQuestId = Math.Max(1, bossClearMaxQuestId - 1);
             var remaining = (int)Math.Max(0, OrtegaConst.BattleBoss.MaxBossBattleFreeCount - nm.UserSyncData.UserBattleBossDtoInfo.BossTodayWinCount);
             if (remaining <= 0)
             {
+                _logger.LogInformation("Boss quick battle skipped for user {UserId}: no free attempts remaining (BossTodayWinCount={TodayWinCount})", userId, nm.UserSyncData.UserBattleBossDtoInfo.BossTodayWinCount);
                 await _jobLogger.LogAsync(userId, Text.T("BossNotEnoughAttempts"));
                 return;
             }
             
             // 检查是否可用快速战斗功能
             bool isQuickAvailable = await IsBossBattleQuickAvailable(nm);
+            _logger.LogInformation("Boss quick battle for user {UserId}: TargetQuestId={TargetQuestId}, BossClearMaxQuestId={MaxQuestId}, Remaining={Remaining}, QuickAvailable={QuickAvailable}", userId, targetQuestId, bossClearMaxQuestId, remaining, isQuickAvailable);
 
             if (isQuickAvailable)
             {
@@ -46,7 +55,7 @@ public partial class BossQuickBattleHandler : IGameActionHandler
                 var bossQuickResponse = await nm.SendRequest<BossQuickRequest, BossQuickResponse>(
                     new BossQuickRequest
                     {
-                        QuestId = bossClearMaxQuestId,
+                        QuestId = targetQuestId,
                         QuickCount = remaining
                     });
 
@@ -68,7 +77,7 @@ public partial class BossQuickBattleHandler : IGameActionHandler
                         var bossResponse = await nm.SendRequest<BossRequest, BossResponse>(
                             new BossRequest
                             {
-                                QuestId = bossClearMaxQuestId
+                                QuestId = targetQuestId
                             });
 
                         if (bossResponse.BattleRewardResult == null)

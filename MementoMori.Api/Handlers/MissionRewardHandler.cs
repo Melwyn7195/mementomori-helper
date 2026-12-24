@@ -39,20 +39,10 @@ public partial class MissionRewardHandler : IGameActionHandler
         await _jobLogger.LogAsync(userId, Text.T("MissionChecking"));
 
         // 1. 获取任务信息
-        var missionInfoResp = new GetMissionInfoResponse { MissionInfoDict = new() };
-        foreach (var group in Groups)
-        {
-            try
-            {
-                var resp = await nm.SendRequest<GetMissionInfoRequest, GetMissionInfoResponse>(
-                    new GetMissionInfoRequest { TargetMissionGroupList = new List<MissionGroupType> { group } });
-                foreach (var (groupType, info) in resp.MissionInfoDict ?? new())
-                    missionInfoResp.MissionInfoDict[groupType] = info;
-            }
-            catch (NetworkManager.ApiErrorException) { }
-        }
+        var missionInfoResp = await FetchMissionInfoAsync(nm, Groups);
 
         // 2. 领取普通任务奖励: 按组领, 面板任务前一张没完成会报 MissionNotClearedPrevSheetMission, 别连累其他组
+        var claimedGroups = new List<MissionGroupType>();
         foreach (var (groupType, group) in missionInfoResp.MissionInfoDict)
         {
             if (group.UserMissionDtoInfoDict == null) continue;
@@ -63,11 +53,22 @@ public partial class MissionRewardHandler : IGameActionHandler
             try
             {
                 await nm.SendRequest<RewardMissionRequest, RewardMissionResponse>(new RewardMissionRequest { TargetMissionIdList = ids });
+                claimedGroups.Add(groupType);
                 await _jobLogger.LogAsync(userId, Text.T("MissionRewardsClaimed", ids.Count));
             }
             catch (NetworkManager.ApiErrorException e)
             {
                 _logger.LogWarning("Mission claim {Group} skipped: {Error}", groupType, e.Message);
+            }
+        }
+
+        // 领取任务奖励后会增加活跃度并解锁活跃度宝箱，需要刷新一次任务信息
+        if (claimedGroups.Count > 0)
+        {
+            var refreshed = await FetchMissionInfoAsync(nm, claimedGroups);
+            foreach (var (groupType, info) in refreshed.MissionInfoDict)
+            {
+                missionInfoResp.MissionInfoDict[groupType] = info;
             }
         }
 
@@ -106,5 +107,25 @@ public partial class MissionRewardHandler : IGameActionHandler
         }
 
         await _jobLogger.LogAsync(userId, Text.T("MissionCheckDone"));
+    }
+
+    private static async Task<GetMissionInfoResponse> FetchMissionInfoAsync(
+        NetworkManager nm,
+        IEnumerable<MissionGroupType> groups)
+    {
+        var result = new GetMissionInfoResponse { MissionInfoDict = new() };
+        foreach (var group in groups)
+        {
+            try
+            {
+                var resp = await nm.SendRequest<GetMissionInfoRequest, GetMissionInfoResponse>(
+                    new GetMissionInfoRequest { TargetMissionGroupList = new List<MissionGroupType> { group } });
+                foreach (var (groupType, info) in resp.MissionInfoDict ?? new())
+                    result.MissionInfoDict[groupType] = info;
+            }
+            catch (NetworkManager.ApiErrorException) { }
+        }
+
+        return result;
     }
 }

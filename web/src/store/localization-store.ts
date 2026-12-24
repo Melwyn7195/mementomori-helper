@@ -22,7 +22,7 @@ interface LocalizationState {
 export const SUPPORTED_LANGUAGES = ['zhCN', 'zhTW', 'enUS', 'jaJP', 'koKR'] as const;
 
 /** 默认语言: 没有选择过、或存了个已经不支持的旧值时用它 */
-export const DEFAULT_LANGUAGE = 'zhCN';
+export const DEFAULT_LANGUAGE = 'enUS';
 
 /** 词条缺失时的兜底语言 (和默认语言是两回事) */
 export const FALLBACK_LANGUAGE = 'enUS';

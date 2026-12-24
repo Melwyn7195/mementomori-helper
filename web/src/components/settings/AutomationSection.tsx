@@ -51,8 +51,8 @@ const manualActions = ['BountyQuestRemake', 'LegendInheritance', 'MatchlessInher
 
 // 独立的 Cron 配置（没有对应的开关）
 const standaloneCrons = [
-    { key: 'dailyJobCron', labelKey: 'AUTO_STANDALONE_DAILY' },
-    { key: 'hourlyJobCron', labelKey: 'AUTO_STANDALONE_HOURLY' },
+    { key: 'dailyJobCron', labelKey: 'AUTO_STANDALONE_DAILY', actionKey: 'DailyJob' },
+    { key: 'hourlyJobCron', labelKey: 'AUTO_STANDALONE_HOURLY', actionKey: 'HourlyJob' },
 ] as const;
 
 export function AutomationSection({ config, onChange, onResetCron }: AutomationSectionProps) {
@@ -221,9 +221,12 @@ export function AutomationSection({ config, onChange, onResetCron }: AutomationS
                     <div className="space-y-4">
                         <h4 className="text-sm font-semibold text-muted-foreground">{t('AUTO_OTHER_SCHEDULES')}</h4>
                         <div className="grid gap-x-6 gap-y-4 lg:grid-cols-2">
-                            {standaloneCrons.map(({ key, labelKey }) => (
+                            {standaloneCrons.map(({ key, labelKey, actionKey }) => (
                                 <div key={key} className="space-y-2">
-                                    <Label htmlFor={key} className="text-xs">{t(labelKey)}</Label>
+                                    <div className="flex items-center justify-between">
+                                        <Label htmlFor={key} className="text-xs">{t(labelKey)}</Label>
+                                        {runButton(actionKey)}
+                                    </div>
                                     <div className="flex items-start gap-2">
                                         <div className="flex-1">
                                             <CronPicker value={config[key] as string} onChange={(v) => handleCronChange(key, v)} />

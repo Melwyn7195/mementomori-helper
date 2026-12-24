@@ -58,6 +58,8 @@ export default {
     'ACTION_BookSortAuto': 'Book Sort Auto',
     'ACTION_DailyRoutine': 'Daily Routine',
     'ACTION_EquipmentCastAll': 'Smelt All Gears',
+    'ACTION_DailyJob': 'Daily Task',
+    'ACTION_HourlyJob': 'Reward Claim',
 
     'SETTINGS_ACCOUNT_FALLBACK': 'Account {0}',
     'SETTINGS_LOAD_FAILED_TITLE': 'Failed to Load Settings',

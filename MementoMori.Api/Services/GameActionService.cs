@@ -24,6 +24,17 @@ public partial class GameActionService
     /// </summary>
     public async Task<bool> ExecuteSingleActionAsync(long userId, string actionKey)
     {
+        if (actionKey == nameof(Jobs.DailyJob))
+        {
+            await ExecuteDailyActionAsync(userId);
+            return true;
+        }
+        if (actionKey == nameof(Jobs.HourlyJob))
+        {
+            await ExecuteHourlyActionAsync(userId);
+            return true;
+        }
+
         var metadata = GameActionRegistry.GetMetadata(actionKey);
         if (metadata == null || _serviceProvider.GetService(metadata.HandlerType) is not IGameActionHandler handler) return false;
         var context = await _accountManager.GetOrCreateAsync(userId);

@@ -312,6 +312,7 @@ public partial class NetworkManager : IDisposable
 
             // 序列化请求
             var requestBytes = MessagePackSerializer.Serialize(request);
+            var retriedResponseEnded = false;
 
         // 重试标签（用于自动更新后重试）
         RETRY_AFTER_UPDATE:
@@ -424,6 +425,12 @@ public partial class NetworkManager : IDisposable
                 _logger.LogDebug("Request successful");
                 return result;
             }
+            catch (HttpRequestException ex) when (!retriedResponseEnded && IsResponseEndedError(ex))
+            {
+                retriedResponseEnded = true;
+                _logger.LogWarning(ex, "HTTP connection ended prematurely (ResponseEnded) at {Uri}, retrying once", uri);
+                goto RETRY_AFTER_UPDATE;
+            }
             catch (TaskCanceledException)
             {
                 _logger.LogError("Request timed out, check your network");
@@ -434,6 +441,12 @@ public partial class NetworkManager : IDisposable
         {
             _requestSemaphore.Release();
         }
+    }
+
+    private static bool IsResponseEndedError(HttpRequestException ex)
+    {
+        return ex.InnerException is HttpIOException { HttpRequestError: HttpRequestError.ResponseEnded }
+            || ex.HttpRequestError == HttpRequestError.ResponseEnded;
     }
 
     /// <summary>

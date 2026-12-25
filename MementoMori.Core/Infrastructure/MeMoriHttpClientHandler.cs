@@ -1,3 +1,5 @@
+using System.Net;
+
 namespace MementoMori.Api.Infrastructure;
 
 public sealed class SharedRequestThrottle : IDisposable
@@ -53,11 +55,24 @@ public sealed class SharedRequestThrottle : IDisposable
 /// Memento Mori HTTP 客户端处理器
 /// 管理 Ortega 协议的特殊 Header
 /// </summary>
-public class MeMoriHttpClientHandler : HttpClientHandler
+public class MeMoriHttpClientHandler : DelegatingHandler
 {
+    private readonly SocketsHttpHandler _socketsHandler;
     private readonly Dictionary<string, string> _managedHeaders = new();
     private readonly SemaphoreSlim _semaphoreSlim = new(1, 1);
     private long _lastRequestEndTickMs;
+
+    public IWebProxy? Proxy
+    {
+        get => _socketsHandler.Proxy;
+        set => _socketsHandler.Proxy = value;
+    }
+
+    public bool UseProxy
+    {
+        get => _socketsHandler.UseProxy;
+        set => _socketsHandler.UseProxy = value;
+    }
 
     public int MinRequestDelayMs { get; set; }
     public int RequestDelayJitterMs { get; set; }
@@ -82,14 +97,28 @@ public class MeMoriHttpClientHandler : HttpClientHandler
     public string OrtegaUuid => _managedHeaders.GetValueOrDefault("ortegauuid", string.Empty);
 
     public MeMoriHttpClientHandler()
+        : this(CreateInnerHandler())
     {
-        UseCookies = false;
+    }
+
+    private MeMoriHttpClientHandler(SocketsHttpHandler innerHandler)
+        : base(innerHandler)
+    {
+        _socketsHandler = innerHandler;
         _managedHeaders["ortegaaccesstoken"] = "";
         _managedHeaders["ortegadevicetype"] = "2"; // Android
         SetOrtegaUuid(Guid.NewGuid().ToString("N"), false);
         _managedHeaders["accept-encoding"] = "gzip";
         _managedHeaders["user-agent"] = "BestHTTP/2 v2.3.0";
     }
+
+    private static SocketsHttpHandler CreateInnerHandler() => new()
+    {
+        UseCookies = false,
+        PooledConnectionIdleTimeout = TimeSpan.FromSeconds(20),
+        PooledConnectionLifetime = TimeSpan.FromMinutes(2),
+        AutomaticDecompression = DecompressionMethods.GZip | DecompressionMethods.Deflate
+    };
 
     public void SetAccessToken(string token)
     {

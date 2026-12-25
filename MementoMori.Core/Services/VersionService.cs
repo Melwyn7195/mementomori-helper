@@ -1,3 +1,4 @@
+using System.Net;
 using System.Reflection;
 using System.Text.RegularExpressions;
 using MementoMori.Api.Infrastructure;
@@ -105,8 +106,12 @@ public partial class VersionService
         while (true)
         {
             var handler = new MeMoriHttpClientHandler { AppVersion = currentTryVersion };
-            using var client = new HttpClient(handler);
-            client.Timeout = TimeSpan.FromSeconds(10);
+            using var client = new HttpClient(handler)
+            {
+                Timeout = TimeSpan.FromSeconds(10),
+                DefaultRequestVersion = HttpVersion.Version20,
+                DefaultVersionPolicy = HttpVersionPolicy.RequestVersionOrLower
+            };
 
             var request = new GetDataUriRequest { CountryCode = "CN" };
             var bytes = MessagePackSerializer.Serialize(request);

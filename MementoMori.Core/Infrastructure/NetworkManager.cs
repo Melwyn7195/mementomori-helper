@@ -106,7 +106,9 @@ public partial class NetworkManager : IDisposable
         // 创建 HTTP 客户端
         _httpClient = new HttpClient(MoriHttpClientHandler)
         {
-            Timeout = TimeSpan.FromSeconds(30)
+            Timeout = TimeSpan.FromSeconds(30),
+            DefaultRequestVersion = HttpVersion.Version20,
+            DefaultVersionPolicy = HttpVersionPolicy.RequestVersionOrLower
         };
 
         // 创建 Unity HTTP 客户端（用于某些特殊请求）

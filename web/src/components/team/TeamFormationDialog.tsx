@@ -186,10 +186,21 @@ export function TeamFormationDialog({ open, onOpenChange, rows, onSaved }: TeamF
         setActiveSlot(firstEmpty >= 0 ? firstEmpty : 0);
     }, [open, selectedDeck, userSyncData]);
 
+    const pickerCharacters = useMemo(() => {
+        const seen = new Set<number>();
+        const deduped: EditableCharacter[] = [];
+        for (const c of characters) {
+            if (seen.has(c.characterId)) continue;
+            seen.add(c.characterId);
+            deduped.push(c);
+        }
+        return deduped;
+    }, [characters]);
+
     const filteredCharacters = useMemo(() => {
         const q = query.trim().toLowerCase();
-        return characters.filter((c) => !q || c.name.toLowerCase().includes(q));
-    }, [characters, query]);
+        return pickerCharacters.filter((c) => !q || c.name.toLowerCase().includes(q));
+    }, [pickerCharacters, query]);
 
     const assignedCharacterIds = useMemo(() => {
         const ids = new Map<number, number>();

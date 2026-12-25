@@ -21,13 +21,17 @@ interface AutomationSectionProps {
 
 
 // 简单开关配置（没有 Cron）
-const simpleSwitches = [
+const simpleSwitches: ReadonlyArray<{
+    key: keyof AutoJobModel;
+    labelKey: string;
+    actionKey?: string;
+}> = [
     { key: 'disableAll', labelKey: 'AUTO_SIMPLE_DISABLE_ALL' },
-    { key: 'autoDungeonBattle', labelKey: 'AUTO_SIMPLE_DUNGEON' },
-    { key: 'autoUseItems', labelKey: 'AUTO_SIMPLE_USE_ITEMS' },
-    { key: 'autoFreeGacha', labelKey: 'AUTO_SIMPLE_FREE_GACHA' },
-    { key: 'autoRankUpCharacter', labelKey: 'AUTO_SIMPLE_RANK_UP_CHARACTER' },
-] as const;
+    { key: 'autoDungeonBattle', labelKey: 'AUTO_SIMPLE_DUNGEON', actionKey: 'DungeonBattle' },
+    { key: 'autoUseItems', labelKey: 'AUTO_SIMPLE_USE_ITEMS', actionKey: 'AutoUseItems' },
+    { key: 'autoFreeGacha', labelKey: 'AUTO_SIMPLE_FREE_GACHA', actionKey: 'FreeGacha' },
+    { key: 'autoRankUpCharacter', labelKey: 'AUTO_SIMPLE_RANK_UP_CHARACTER', actionKey: 'CharacterRankUp' },
+];
 
 // 带 Cron 的配置项
 const cronItems: ReadonlyArray<{
@@ -37,14 +41,14 @@ const cronItems: ReadonlyArray<{
     actionKey?: string;
 }> = [
     { switchKey: 'autoDailyRoutine', cronKey: 'dailyRoutineJobCron', labelKey: 'AUTO_CRON_DAILY_ROUTINE', actionKey: 'DailyRoutine' },
-    { switchKey: 'autoPvp', cronKey: 'pvpJobCron', labelKey: 'AUTO_CRON_PVP' },
-    { switchKey: 'autoLegendLeague', cronKey: 'legendLeagueJobCron', labelKey: 'AUTO_CRON_LEGEND_LEAGUE' },
-    { switchKey: 'autoLocalRaid', cronKey: 'autoLocalRaidJobCron', labelKey: 'AUTO_CRON_LOCAL_RAID' },
-    { switchKey: 'autoBuyShopItem', cronKey: 'autoBuyShopItemJobCron', labelKey: 'AUTO_CRON_BUY_SHOP_ITEM' },
-    { switchKey: 'autoChangeGachaRelic', cronKey: 'autoChangeGachaRelicJobCron', labelKey: 'AUTO_CRON_CHANGE_GACHA_RELIC' },
-    { switchKey: 'autoDrawGachaRelic', cronKey: 'autoDrawGachaRelicJobCron', labelKey: 'AUTO_CRON_DRAW_GACHA_RELIC' },
-    { switchKey: 'autoOpenGuildRaid', cronKey: 'guildRaidBossReleaseCron', labelKey: 'AUTO_CRON_OPEN_GUILD_RAID' },
-    { switchKey: 'autoDeployGuildDefense', cronKey: 'autoDeployGuildDefenseJobCron', labelKey: 'AUTO_CRON_DEPLOY_GUILD_DEFENSE' },
+    { switchKey: 'autoPvp', cronKey: 'pvpJobCron', labelKey: 'AUTO_CRON_PVP', actionKey: 'ArenaPvp' },
+    { switchKey: 'autoLegendLeague', cronKey: 'legendLeagueJobCron', labelKey: 'AUTO_CRON_LEGEND_LEAGUE', actionKey: 'LegendLeague' },
+    { switchKey: 'autoLocalRaid', cronKey: 'autoLocalRaidJobCron', labelKey: 'AUTO_CRON_LOCAL_RAID', actionKey: 'LocalRaid' },
+    { switchKey: 'autoBuyShopItem', cronKey: 'autoBuyShopItemJobCron', labelKey: 'AUTO_CRON_BUY_SHOP_ITEM', actionKey: 'ShopAutoBuy' },
+    { switchKey: 'autoChangeGachaRelic', cronKey: 'autoChangeGachaRelicJobCron', labelKey: 'AUTO_CRON_CHANGE_GACHA_RELIC', actionKey: 'GachaRelicChange' },
+    { switchKey: 'autoDrawGachaRelic', cronKey: 'autoDrawGachaRelicJobCron', labelKey: 'AUTO_CRON_DRAW_GACHA_RELIC', actionKey: 'GachaRelicDraw' },
+    { switchKey: 'autoOpenGuildRaid', cronKey: 'guildRaidBossReleaseCron', labelKey: 'AUTO_CRON_OPEN_GUILD_RAID', actionKey: 'GuildRaidOpen' },
+    { switchKey: 'autoDeployGuildDefense', cronKey: 'autoDeployGuildDefenseJobCron', labelKey: 'AUTO_CRON_DEPLOY_GUILD_DEFENSE', actionKey: 'GuildDefense' },
 ];
 
 // Not scheduled; only run from the button (the old version's quick actions)
@@ -162,21 +166,27 @@ export function AutomationSection({ config, onChange, onResetCron }: AutomationS
                     <div className="space-y-4">
                         <h4 className="text-sm font-semibold text-muted-foreground">{t('AUTO_BASIC_SWITCHES')}</h4>
                         <div className="grid gap-4 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4">
-                            {simpleSwitches.map(({ key, labelKey }) => (
+                            {simpleSwitches.map(({ key, labelKey, actionKey }) => (
                                 <div key={key} className="flex items-center justify-between space-x-2 rounded-lg border p-2">
                                     <Label htmlFor={key} className="flex flex-col space-y-1">
                                         <span>{t(labelKey)}</span>
                                     </Label>
-                                    <Switch
-                                        id={key}
-                                        checked={config[key] as boolean}
-                                        onCheckedChange={(checked) => handleSwitchChange(key, checked)}
-                                    />
+                                    <div className="flex items-center gap-1">
+                                        {actionKey && runButton(actionKey)}
+                                        <Switch
+                                            id={key}
+                                            checked={config[key] as boolean}
+                                            onCheckedChange={(checked) => handleSwitchChange(key, checked)}
+                                        />
+                                    </div>
                                 </div>
                             ))}
                             <div className="flex items-center justify-between space-x-2 rounded-lg border p-2">
                                 <Label htmlFor="guildRaidBattle">{t('ACTION_GuildRaidBattle')}</Label>
-                                <Switch id="guildRaidBattle" checked={guildRaidOn} onCheckedChange={toggleGuildRaid} />
+                                <div className="flex items-center gap-1">
+                                    {runButton('GuildRaidBattle')}
+                                    <Switch id="guildRaidBattle" checked={guildRaidOn} onCheckedChange={toggleGuildRaid} />
+                                </div>
                             </div>
                         </div>
                     </div>

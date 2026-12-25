@@ -523,7 +523,7 @@ export function TowerPage() {
                                     key={type}
                                     className={`relative overflow-hidden transition-all ${isAvailable
                                         ? 'border-2 border-primary shadow-lg'
-                                        : 'opacity-60'
+                                        : ''
                                         }`}
                                 >
                                     <div className={`absolute top-0 right-0 w-full h-2 bg-gradient-to-r ${getElementColor(config.color)}`} />
@@ -586,22 +586,15 @@ export function TowerPage() {
                                             </div>
                                         </div>
 
-                                        {isAvailable ? (
-                                            <Button
-                                                className="w-full"
-                                                onClick={() => {
-                                                    handleChallenge(type, currentFloor + 1);
-                                                }}
-                                            >
-                                                <ChevronUp className="mr-2 h-4 w-4" />
-                                                {t('TOWER_START', [currentFloor + 1])}
-                                            </Button>
-                                        ) : (
-                                            <Button className="w-full" disabled>
-                                                <Lock className="mr-2 h-4 w-4" />
-                                                {t('TOWER_CLOSED_TODAY')}
-                                            </Button>
-                                        )}
+                                        <Button
+                                            className="w-full"
+                                            onClick={() => {
+                                                handleChallenge(type, currentFloor + 1);
+                                            }}
+                                        >
+                                            <ChevronUp className="mr-2 h-4 w-4" />
+                                            {t('TOWER_START', [currentFloor + 1])}
+                                        </Button>
                                     </CardContent>
                                 </Card>
                             );
@@ -669,21 +662,11 @@ export function TowerPage() {
                                             <SelectValue placeholder={t('AUTO_TOWER_SELECT_TYPE_PLACEHOLDER')} />
                                         </SelectTrigger>
                                         <SelectContent>
-                                            {availableTowers.includes(TowerType.Infinite) && (
-                                                <SelectItem value={TowerType.Infinite.toString()}>{t('AUTO_TOWER_INFINITE')}</SelectItem>
-                                            )}
-                                            {availableTowers.includes(TowerType.Blue) && (
-                                                <SelectItem value={TowerType.Blue.toString()}>{t('AUTO_TOWER_BLUE')}</SelectItem>
-                                            )}
-                                            {availableTowers.includes(TowerType.Red) && (
-                                                <SelectItem value={TowerType.Red.toString()}>{t('AUTO_TOWER_RED')}</SelectItem>
-                                            )}
-                                            {availableTowers.includes(TowerType.Green) && (
-                                                <SelectItem value={TowerType.Green.toString()}>{t('AUTO_TOWER_GREEN')}</SelectItem>
-                                            )}
-                                            {availableTowers.includes(TowerType.Yellow) && (
-                                                <SelectItem value={TowerType.Yellow.toString()}>{t('AUTO_TOWER_YELLOW')}</SelectItem>
-                                            )}
+                                            <SelectItem value={TowerType.Infinite.toString()}>{t('AUTO_TOWER_INFINITE')}</SelectItem>
+                                            <SelectItem value={TowerType.Blue.toString()}>{t('AUTO_TOWER_BLUE')}</SelectItem>
+                                            <SelectItem value={TowerType.Red.toString()}>{t('AUTO_TOWER_RED')}</SelectItem>
+                                            <SelectItem value={TowerType.Green.toString()}>{t('AUTO_TOWER_GREEN')}</SelectItem>
+                                            <SelectItem value={TowerType.Yellow.toString()}>{t('AUTO_TOWER_YELLOW')}</SelectItem>
                                         </SelectContent>
                                     </Select>
                                     <p className="text-xs text-muted-foreground">

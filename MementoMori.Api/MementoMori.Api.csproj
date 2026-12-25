@@ -20,9 +20,6 @@
     <PackageReference Include="Quartz.Serialization.Json" Version="3.15.1" />
     <PackageReference Include="Swashbuckle.AspNetCore" Version="10.1.0" />
     
-    <!-- SignalR -->
-    <PackageReference Include="Microsoft.AspNetCore.SignalR" Version="1.1.0" />
-    
     <!-- TypeGen for generating TypeScript types -->
     <PackageReference Include="TypeGen" Version="7.0.0" />
     

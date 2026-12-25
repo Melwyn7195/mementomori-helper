@@ -83,8 +83,8 @@ public partial class ShopAutoBuyHandler : IGameActionHandler
                         if (config.ShopTabId != tabInfo.TradeShopTabId) return false;
                         if (config.BuyItem != null && !shopItem.GiveItem.IsEqual(config.BuyItem)) return false;
                         if (config.ConsumeItem != null &&
-                            !shopItem.ConsumeItem1.IsEqual(config.ConsumeItem) &&
-                            !shopItem.ConsumeItem2.IsEqual(config.ConsumeItem)) return false;
+                            shopItem.ConsumeItem1?.IsEqual(config.ConsumeItem) != true &&
+                            shopItem.ConsumeItem2?.IsEqual(config.ConsumeItem) != true) return false;
                         if (shopItem.SalePercent < config.MinDiscountPercent) return false;
                         return true;
                     });

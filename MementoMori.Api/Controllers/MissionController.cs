@@ -45,7 +45,8 @@ public partial class MissionController : ControllerBase
         }
         catch (Exception ex)
         {
-            _logger.LogError(ex, "Failed to get mission info for user {UserId}");
+            var userId = HttpContext.Items["UserId"] as long? ?? 0;
+            _logger.LogError(ex, "Failed to get mission info for user {UserId}", userId);
             return BadRequest(new ApiGetMissionInfoResponse
             {
                 Success = false,

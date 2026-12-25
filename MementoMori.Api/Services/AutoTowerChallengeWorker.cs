@@ -75,13 +75,6 @@ public class AutoTowerChallengeWorker
                 return;
             }
 
-            // 检查塔是否开放
-            if (towerType != TowerType.Infinite && !IsTowerAvailable(towerType, context))
-            {
-                log(Text.T("TowerNotOpenToday", towerTypeName));
-                return;
-            }
-
             while (!token.IsCancellationRequested)
             {
                 try
@@ -164,6 +157,11 @@ public class AutoTowerChallengeWorker
                     log(Text.T("JobTaskCancelled"));
                     break;
                 }
+                catch (NetworkManager.ApiErrorException apiEx) when (apiEx.ErrorCode is ErrorCode.TowerBattleElementTowerNotOpen or ErrorCode.TowerBattleNotOpen)
+                {
+                    log(Text.T("TowerNotOpenToday", towerTypeName));
+                    break;
+                }
                 catch (Exception ex)
                 {
                     errCount++;
@@ -201,27 +199,5 @@ public class AutoTowerChallengeWorker
             log(Text.T("TowerAutoFailed", ex.Message));
             throw;
         }
-    }
-
-    /// <summary>
-    /// 检查元素塔今日是否开放
-    /// </summary>
-    private bool IsTowerAvailable(TowerType towerType, AccountContext context)
-    {
-        // 参考原有代码中的 GetAvailableTower 逻辑
-        var now = DateTimeOffset.UtcNow.ToOffset(context.TimeManager.DiffFromUtc) - TimeSpan.FromHours(4);
-        var dayOfWeek = now.DayOfWeek;
-
-        return dayOfWeek switch
-        {
-            DayOfWeek.Sunday => true, // 所有塔开放
-            DayOfWeek.Monday => towerType == TowerType.Blue,
-            DayOfWeek.Tuesday => towerType == TowerType.Red,
-            DayOfWeek.Wednesday => towerType == TowerType.Green,
-            DayOfWeek.Thursday => towerType == TowerType.Yellow,
-            DayOfWeek.Friday => towerType == TowerType.Blue || towerType == TowerType.Red,
-            DayOfWeek.Saturday => towerType == TowerType.Yellow || towerType == TowerType.Green,
-            _ => false
-        };
     }
 }

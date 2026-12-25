@@ -1,4 +1,5 @@
 using System.Net;
+using System.Net.Security;
 
 namespace MementoMori.Api.Infrastructure;
 
@@ -117,7 +118,8 @@ public class MeMoriHttpClientHandler : DelegatingHandler
         UseCookies = false,
         PooledConnectionIdleTimeout = TimeSpan.FromSeconds(20),
         PooledConnectionLifetime = TimeSpan.FromMinutes(2),
-        AutomaticDecompression = DecompressionMethods.GZip | DecompressionMethods.Deflate
+        AutomaticDecompression = DecompressionMethods.GZip | DecompressionMethods.Deflate,
+        SslOptions = new SslClientAuthenticationOptions { AllowTlsResume = false }
     };
 
     public void SetAccessToken(string token)

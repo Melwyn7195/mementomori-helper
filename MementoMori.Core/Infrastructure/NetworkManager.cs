@@ -343,12 +343,15 @@ public partial class NetworkManager : IDisposable
                         }
                     }
 
+                    var (headersSummary, bodySnippet) = await ReadResponseDiagnosticsAsync(response);
                     _logger.LogError(
-                        "HTTP Error {StatusCodeInt} ({StatusCode}) at {Uri}{RetryAfter}",
+                        "HTTP Error {StatusCodeInt} ({StatusCode}) at {Uri}{RetryAfter}. Headers: [{Headers}], Body: {Body}",
                         (int)response.StatusCode,
                         response.StatusCode,
                         uri,
-                        retryAfter.HasValue ? $", Retry-After={retryAfter.Value.TotalSeconds:F0}s" : string.Empty);
+                        retryAfter.HasValue ? $", Retry-After={retryAfter.Value.TotalSeconds:F0}s" : string.Empty,
+                        headersSummary,
+                        bodySnippet);
                     throw new HttpStatusException(response.StatusCode, uri, retryAfter);
                 }
 
@@ -482,6 +485,64 @@ public partial class NetworkManager : IDisposable
             return (_gameApiUrl, apiAttr.Uri);
 
         throw new InvalidOperationException($"No API attribute found for type {type.Name}");
+    }
+
+    private static readonly string[] DiagnosticResponseHeaders =
+    [
+        "Server",
+        "Via",
+        "X-Cache",
+        "CF-Ray",
+        "X-Amz-Cf-Id",
+        "X-Amz-Cf-Pop",
+        "X-Served-By",
+        "Set-Cookie",
+        "WWW-Authenticate",
+        "Content-Type"
+    ];
+
+    /// <summary>
+    /// Extracts a safe summary of diagnostic response headers and a truncated body snippet for error logging.
+    /// </summary>
+    private static async Task<(string Headers, string Body)> ReadResponseDiagnosticsAsync(HttpResponseMessage response)
+    {
+        var headerParts = new List<string>();
+        foreach (var headerName in DiagnosticResponseHeaders)
+        {
+            if (response.Headers.TryGetValues(headerName, out var values) ||
+                response.Content.Headers.TryGetValues(headerName, out values))
+            {
+                var joined = string.Join("; ", values);
+                if (joined.Length > 200)
+                {
+                    joined = joined[..200] + "...";
+                }
+                headerParts.Add($"{headerName}={joined}");
+            }
+        }
+
+        var headersSummary = headerParts.Count > 0 ? string.Join(", ", headerParts) : "none";
+
+        string bodySnippet;
+        try
+        {
+            var rawBody = await response.Content.ReadAsStringAsync();
+            if (string.IsNullOrWhiteSpace(rawBody))
+            {
+                bodySnippet = "<empty>";
+            }
+            else
+            {
+                var normalized = rawBody.Replace("\r", " ").Replace("\n", " ").Trim();
+                bodySnippet = normalized.Length > 500 ? normalized[..500] + "..." : normalized;
+            }
+        }
+        catch (Exception ex)
+        {
+            bodySnippet = $"<failed to read body: {ex.Message}>";
+        }
+
+        return (headersSummary, bodySnippet);
     }
 
     public void Dispose()

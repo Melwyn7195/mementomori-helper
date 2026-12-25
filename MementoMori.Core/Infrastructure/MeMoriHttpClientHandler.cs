@@ -83,6 +83,7 @@ public class MeMoriHttpClientHandler : HttpClientHandler
 
     public MeMoriHttpClientHandler()
     {
+        UseCookies = false;
         _managedHeaders["ortegaaccesstoken"] = "";
         _managedHeaders["ortegadevicetype"] = "2"; // Android
         SetOrtegaUuid(Guid.NewGuid().ToString("N"), false);

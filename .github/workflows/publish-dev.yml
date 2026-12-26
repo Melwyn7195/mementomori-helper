@@ -3,8 +3,6 @@ name: Publish dev Build
 # master -> "dev" 预发布; v*.*.* 标签 -> 正式 release (zip + docker)
 on:
   push:
-    branches:
-      - master
     tags:
       - "v*.*.*"
   workflow_dispatch:

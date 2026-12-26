@@ -12,13 +12,14 @@ public enum GrowthKind
 /// <summary>
 /// 成长记录: bot 每次真的让账号变强时记一条, 界面上用来证明它在干活
 /// </summary>
-[Index("idx_growth_user_time", "UserId,Time")]
+[Index("idx_growth_user_time", "UserId,WorldId,Time")]
 public class GrowthEventEntity
 {
     [Column(IsPrimary = true, IsIdentity = true)]
     public long Id { get; set; }
 
     public long UserId { get; set; }
+    public long WorldId { get; set; } = 0;
     public DateTime Time { get; set; }
 
     [Column(MapType = typeof(string))]
@@ -31,13 +32,14 @@ public class GrowthEventEntity
 /// <summary>
 /// 每轮 autopilot 结束时的进度快照, 用来画进度曲线
 /// </summary>
-[Index("idx_snapshot_user_time", "UserId,Time")]
+[Index("idx_snapshot_user_time", "UserId,WorldId,Time")]
 public class ProgressSnapshotEntity
 {
     [Column(IsPrimary = true, IsIdentity = true)]
     public long Id { get; set; }
 
     public long UserId { get; set; }
+    public long WorldId { get; set; } = 0;
     public DateTime Time { get; set; }
     public long QuestId { get; set; }
     public string QuestName { get; set; } = string.Empty;

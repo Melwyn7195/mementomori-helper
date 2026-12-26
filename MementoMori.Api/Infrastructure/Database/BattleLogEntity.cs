@@ -19,6 +19,11 @@ public class BattleLogEntity
     public long UserId { get; set; }
 
     /// <summary>
+    /// 世界ID
+    /// </summary>
+    public long WorldId { get; set; } = 0;
+
+    /// <summary>
     /// 记录创建时间
     /// </summary>
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;

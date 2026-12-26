@@ -91,14 +91,19 @@ public partial class AutopilotController : ControllerBase
     [HttpPost("{userId}/tamamo/upload-last")]
     public async Task<ActionResult<string>> UploadLastClear(long userId, [FromServices] IFreeSql db)
     {
-        var log = await db.Select<Infrastructure.Database.BattleLogEntity>()
-            .Where(b => b.UserId == userId && b.BattleType == (int) Ortega.Share.Enums.BattleType.Boss && b.IsWin && b.QuestId != null)
-            .OrderByDescending(b => b.CreatedAt).FirstAsync();
+        var account = await _accounts.GetOrCreateAsync(userId);
+        var currentWorldId = account.AccountInfo.CurrentWorldId ?? 0;
+        var query = db.Select<Infrastructure.Database.BattleLogEntity>()
+            .Where(b => b.UserId == userId && b.BattleType == (int) Ortega.Share.Enums.BattleType.Boss && b.IsWin && b.QuestId != null);
+        if (currentWorldId > 0)
+        {
+            query = query.Where(b => b.WorldId == currentWorldId);
+        }
+        var log = await query.OrderByDescending(b => b.CreatedAt).FirstAsync();
         if (log == null) return NotFound("no quest win in the battle log");
         var sim = System.Text.Json.JsonSerializer.Deserialize<Ortega.Share.Data.Battle.Result.BattleSimulationResult>(log.BattleDataJson,
             new System.Text.Json.JsonSerializerOptions {PropertyNameCaseInsensitive = true})!;
-        var account = await _accounts.GetOrCreateAsync(userId);
-        await _tamamo.UploadQuestClearAsync(await _tamamo.GetKeyAsync(userId), account.NetworkManager.UserSyncData, account.AccountInfo.CurrentWorldId ?? 0, log.QuestId!.Value, sim, DateTime.SpecifyKind(log.CreatedAt, DateTimeKind.Utc));
+        await _tamamo.UploadQuestClearAsync(await _tamamo.GetKeyAsync(userId), account.NetworkManager.UserSyncData, currentWorldId, log.QuestId!.Value, sim, DateTime.SpecifyKind(log.CreatedAt, DateTimeKind.Utc));
         return $"uploaded {QuestTable.GetById(log.QuestId.Value)?.Memo} ({log.BattleToken})";
     }
 

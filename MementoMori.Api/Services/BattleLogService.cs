@@ -13,6 +13,7 @@ public class BattleLogService
 {
     private readonly IFreeSql _db;
     private readonly ILogger<BattleLogService> _logger;
+    private readonly AccountManager _accountManager;
 
     /// <summary>
     /// 需要拦截保存战斗日志的 API 列表
@@ -30,10 +31,25 @@ public class BattleLogService
         "guildTower/battle"
     };
 
-    public BattleLogService(IFreeSql db, ILogger<BattleLogService> logger)
+    public BattleLogService(IFreeSql db, ILogger<BattleLogService> logger, AccountManager accountManager)
     {
         _db = db;
         _logger = logger;
+        _accountManager = accountManager;
+    }
+
+    private async Task<long> ResolveWorldIdAsync(long userId)
+    {
+        var worldId = _accountManager.GetCurrentWorldId(userId);
+        if (worldId.HasValue && worldId.Value > 0)
+        {
+            return worldId.Value;
+        }
+
+        var dbWorldId = await _db.Select<AccountEntity>()
+            .Where(a => a.UserId == userId)
+            .FirstAsync(a => a.CurrentWorldId);
+        return dbWorldId ?? 0;
     }
 
     /// <summary>
@@ -64,6 +80,7 @@ public class BattleLogService
                 return;
             }
 
+            entity.WorldId = await ResolveWorldIdAsync(userId);
             await _db.Insert(entity).ExecuteAffrowsAsync();
             _logger.LogInformation("战斗日志已保存: {BattleToken}, 类型: {BattleType}, 胜利: {IsWin}",
                 entity.BattleToken, entity.BattleType, entity.IsWin);
@@ -207,8 +224,14 @@ public class BattleLogService
         int page = 1,
         int pageSize = 20)
     {
+        var effectiveWorldId = await ResolveWorldIdAsync(userId);
         var query = _db.Select<BattleLogEntity>()
             .Where(b => b.UserId == userId);
+
+        if (effectiveWorldId > 0)
+        {
+            query = query.Where(b => b.WorldId == effectiveWorldId);
+        }
 
         if (battleType.HasValue)
         {
@@ -240,8 +263,14 @@ public class BattleLogService
         DateTime? startDate = null,
         DateTime? endDate = null)
     {
+        var effectiveWorldId = await ResolveWorldIdAsync(userId);
         var query = _db.Select<BattleLogEntity>()
             .Where(b => b.UserId == userId);
+
+        if (effectiveWorldId > 0)
+        {
+            query = query.Where(b => b.WorldId == effectiveWorldId);
+        }
 
         if (battleType.HasValue)
         {
@@ -266,9 +295,14 @@ public class BattleLogService
     /// </summary>
     public async Task<BattleLogEntity?> GetByTokenAsync(string battleToken, long userId)
     {
-        return await _db.Select<BattleLogEntity>()
-            .Where(b => b.BattleToken == battleToken && b.UserId == userId)
-            .FirstAsync();
+        var effectiveWorldId = await ResolveWorldIdAsync(userId);
+        var query = _db.Select<BattleLogEntity>()
+            .Where(b => b.BattleToken == battleToken && b.UserId == userId);
+        if (effectiveWorldId > 0)
+        {
+            query = query.Where(b => b.WorldId == effectiveWorldId);
+        }
+        return await query.FirstAsync();
     }
 
     /// <summary>
@@ -276,9 +310,14 @@ public class BattleLogService
     /// </summary>
     public async Task<bool> DeleteAsync(string battleToken, long userId)
     {
-        var result = await _db.Delete<BattleLogEntity>()
-            .Where(b => b.BattleToken == battleToken && b.UserId == userId)
-            .ExecuteAffrowsAsync();
+        var effectiveWorldId = await ResolveWorldIdAsync(userId);
+        var delete = _db.Delete<BattleLogEntity>()
+            .Where(b => b.BattleToken == battleToken && b.UserId == userId);
+        if (effectiveWorldId > 0)
+        {
+            delete = delete.Where(b => b.WorldId == effectiveWorldId);
+        }
+        var result = await delete.ExecuteAffrowsAsync();
 
         return result > 0;
     }

@@ -1481,7 +1481,10 @@ public sealed class RerollSession
         return (true, mapLinked);
     }
 
-    private static List<string> BuildCountryCandidates(TimeServerMB timeServerMb)
+    private static readonly string[] GlobalFallbackCountryCodes =
+        ["SG", "AU", "BR", "VN", "TH", "ID", "MY", "PH", "MX", "AR", "CL"];
+
+    internal static List<string> BuildCountryCandidates(TimeServerMB timeServerMb)
     {
         var list = (timeServerMb.CountryCodeList ?? Array.Empty<string>())
             .Where(c => !string.IsNullOrWhiteSpace(c))
@@ -1497,7 +1500,27 @@ public sealed class RerollSession
             list.Insert(0, gb);
         }
 
-        if (list.Count == 0) list.Add("GB");
+        if (list.Count == 0)
+        {
+            var claimedByOtherServers = (TimeServerTable.GetArray() ?? Array.Empty<TimeServerMB>())
+                .Where(ts => ts.Id != timeServerMb.Id && ts.CountryCodeList != null)
+                .SelectMany(ts => ts.CountryCodeList)
+                .Where(c => !string.IsNullOrWhiteSpace(c))
+                .ToHashSet(StringComparer.OrdinalIgnoreCase);
+
+            foreach (var fallback in GlobalFallbackCountryCodes)
+            {
+                if (!claimedByOtherServers.Contains(fallback))
+                {
+                    list.Add(fallback);
+                }
+            }
+
+            if (list.Count == 0)
+            {
+                list.Add("SG");
+            }
+        }
         return list;
     }
 

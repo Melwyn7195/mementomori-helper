@@ -122,7 +122,7 @@ public partial class RerollRunner
                     {
                         if (!result.LinkVerified)
                         {
-                            var comebackVerified = await VerifyComebackReadOnlyAsync(result.UserId, result.LinkPassword, authToken, options.DelayMs, options.JitterMs, authBaseThrottle, gameApiThrottle);
+                            var comebackVerified = await VerifyComebackReadOnlyAsync(result.WorldId, result.UserId, result.LinkPassword, authToken, options.DelayMs, options.JitterMs, authBaseThrottle, gameApiThrottle);
                             if (comebackVerified)
                             {
                                 result = new RerollAttemptResult
@@ -214,7 +214,7 @@ public partial class RerollRunner
         return JObject.Parse(json)["_authToken"]?.Value<int>() ?? 0;
     }
 
-    private async Task<bool> VerifyComebackReadOnlyAsync(long userId, string password, int authToken, int delayMs, int jitterMs, SharedRequestThrottle authBaseThrottle, SharedRequestThrottle? gameApiThrottle)
+    private async Task<bool> VerifyComebackReadOnlyAsync(long worldId, long userId, string password, int authToken, int delayMs, int jitterMs, SharedRequestThrottle authBaseThrottle, SharedRequestThrottle? gameApiThrottle)
     {
         try
         {
@@ -222,11 +222,16 @@ public partial class RerollRunner
             var nm = scope.ServiceProvider.GetRequiredService<NetworkManager>();
             nm.ConfigureRequestDelay(delayMs, jitterMs, authBaseThrottle, gameApiThrottle);
 
+            var timeServerMb = TimeServerTable.GetById(worldId / 1000);
+            var countryCode = timeServerMb != null
+                ? RerollSession.BuildCountryCandidates(timeServerMb)[0]
+                : "SG";
+
             var tempUser = await nm.SendRequest<CreateUserRequest, CreateUserResponse>(new CreateUserRequest
             {
                 AdverisementId = Guid.NewGuid().ToString("D"),
                 AppVersion = _versionService.AppVersion,
-                CountryCode = "GB",
+                CountryCode = countryCode,
                 DeviceToken = string.Empty,
                 ModelName = "API",
                 DisplayLanguage = LanguageType.enUS,

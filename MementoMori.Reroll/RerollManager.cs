@@ -15,7 +15,7 @@ public sealed record StartRerollRequest(
     int Concurrency = 1,
     int MaxAttempts = 0,
     int DelayMs = RerollOptions.DefaultDelayMs,
-    int JitterMs = 0,
+    int JitterMs = RerollOptions.DefaultJitterMs,
     int MaxConsecutive403 = RerollOptions.DefaultMaxConsecutive403,
     int MaxConsecutiveErrors = RerollOptions.DefaultMaxConsecutiveErrors,
     bool TestLink = false,

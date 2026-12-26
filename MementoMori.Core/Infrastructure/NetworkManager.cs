@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Net;
+using System.Net.Security;
 using System.Reflection;
 using System.Text.RegularExpressions;
 using MementoMori.Ortega.Share;
@@ -199,12 +200,17 @@ public partial class NetworkManager : IDisposable
         _logger.LogInformation("Logged in to world {WorldId}, PlayerId: {PlayerId}", worldId, PlayerId);
     }
 
-    public void ConfigureRequestDelay(int minDelayMs, int jitterMs = 0, SharedRequestThrottle? authBaseThrottle = null)
+    public void ConfigureRequestDelay(
+        int minDelayMs,
+        int jitterMs = 0,
+        SharedRequestThrottle? authBaseThrottle = null,
+        SharedRequestThrottle? gameApiThrottle = null)
     {
         _allowAutoRequestDelay = false;
         MoriHttpClientHandler.MinRequestDelayMs = Math.Max(0, minDelayMs);
         MoriHttpClientHandler.RequestDelayJitterMs = Math.Max(0, jitterMs);
         MoriHttpClientHandler.AuthBaseThrottle = authBaseThrottle;
+        MoriHttpClientHandler.GameApiThrottle = gameApiThrottle;
     }
 
     /// <summary>
@@ -236,7 +242,20 @@ public partial class NetworkManager : IDisposable
 
         SetGameApiHost(response.ApiHost);
         _grpcChannel?.Dispose();
-        _grpcChannel = GrpcChannel.ForAddress(new Uri($"https://{response.MagicOnionHost}:{response.MagicOnionPort}"));
+        _grpcChannel = GrpcChannel.ForAddress(
+            new Uri($"https://{response.MagicOnionHost}:{response.MagicOnionPort}"),
+            new GrpcChannelOptions
+            {
+                HttpHandler = new SocketsHttpHandler
+                {
+                    EnableMultipleHttp2Connections = true,
+                    SslOptions = new SslClientAuthenticationOptions
+                    {
+                        AllowTlsResume = false
+                    }
+                },
+                DisposeHttpClient = true
+            });
 
         _logger.LogInformation("MagicOnion channel set: {Host}:{Port}", response.MagicOnionHost, response.MagicOnionPort);
     }
@@ -348,9 +367,10 @@ public partial class NetworkManager : IDisposable
 
                     var (headersSummary, bodySnippet) = await ReadResponseDiagnosticsAsync(response);
                     _logger.LogError(
-                        "HTTP Error {StatusCodeInt} ({StatusCode}) at {Uri}{RetryAfter}. Headers: [{Headers}], Body: {Body}",
+                        "HTTP Error {StatusCodeInt} ({StatusCode}) HTTP/{HttpVersion} at {Uri}{RetryAfter}. Headers: [{Headers}], Body: {Body}",
                         (int)response.StatusCode,
                         response.StatusCode,
+                        response.Version,
                         uri,
                         retryAfter.HasValue ? $", Retry-After={retryAfter.Value.TotalSeconds:F0}s" : string.Empty,
                         headersSummary,

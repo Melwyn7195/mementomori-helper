@@ -66,6 +66,9 @@ public partial class RerollRunner
         var totalSw = Stopwatch.StartNew();
         using var stopOnHitCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         using var authBaseThrottle = new SharedRequestThrottle(RerollOptions.AuthBaseMinDelayMs, options.JitterMs);
+        using var gameApiThrottle = options.DelayMs > 0
+            ? new SharedRequestThrottle(options.DelayMs, options.JitterMs)
+            : null;
         var circuitBreaker = new RerollCircuitBreaker(options.MaxConsecutive403, options.MaxConsecutiveErrors, stopOnHitCts, _logger);
         var results = new ConcurrentBag<RerollAttemptResult>();
         var nextAttempt = 0;
@@ -113,13 +116,13 @@ public partial class RerollRunner
                         enTexts);
 
                     var queryRates = attempt == 1;
-                    var result = await session.RunAsync(attempt, authToken, options, targetRule, nearMissRule, queryRates, authBaseThrottle, stopOnHitCts.Token);
+                    var result = await session.RunAsync(attempt, authToken, options, targetRule, nearMissRule, queryRates, authBaseThrottle, gameApiThrottle, stopOnHitCts.Token);
 
                     if (result.Linked && !string.IsNullOrEmpty(result.LinkPassword))
                     {
                         if (!result.LinkVerified)
                         {
-                            var comebackVerified = await VerifyComebackReadOnlyAsync(result.UserId, result.LinkPassword, authToken, options.DelayMs, options.JitterMs, authBaseThrottle);
+                            var comebackVerified = await VerifyComebackReadOnlyAsync(result.UserId, result.LinkPassword, authToken, options.DelayMs, options.JitterMs, authBaseThrottle, gameApiThrottle);
                             if (comebackVerified)
                             {
                                 result = new RerollAttemptResult
@@ -211,13 +214,13 @@ public partial class RerollRunner
         return JObject.Parse(json)["_authToken"]?.Value<int>() ?? 0;
     }
 
-    private async Task<bool> VerifyComebackReadOnlyAsync(long userId, string password, int authToken, int delayMs, int jitterMs, SharedRequestThrottle authBaseThrottle)
+    private async Task<bool> VerifyComebackReadOnlyAsync(long userId, string password, int authToken, int delayMs, int jitterMs, SharedRequestThrottle authBaseThrottle, SharedRequestThrottle? gameApiThrottle)
     {
         try
         {
             await using var scope = _serviceProvider.CreateAsyncScope();
             var nm = scope.ServiceProvider.GetRequiredService<NetworkManager>();
-            nm.ConfigureRequestDelay(delayMs, jitterMs, authBaseThrottle);
+            nm.ConfigureRequestDelay(delayMs, jitterMs, authBaseThrottle, gameApiThrottle);
 
             var tempUser = await nm.SendRequest<CreateUserRequest, CreateUserResponse>(new CreateUserRequest
             {

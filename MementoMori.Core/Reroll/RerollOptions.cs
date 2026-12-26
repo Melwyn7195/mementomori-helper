@@ -5,7 +5,8 @@ namespace MementoMori.Api.Reroll;
 public sealed class RerollOptions
 {
     public const int AuthBaseMinDelayMs = 2500;
-    public const int DefaultDelayMs = 0;
+    public const int DefaultDelayMs = 250;
+    public const int DefaultJitterMs = 50;
     public const long DefaultWorldId = 5012;
     public const string DefaultTargetSpec = "Florence:3,Merlyn:1";
     public const int DefaultMaxConsecutive403 = 5;
@@ -13,7 +14,7 @@ public sealed class RerollOptions
 
     public long WorldId { get; private set; } = DefaultWorldId;
     public int DelayMs { get; private set; } = DefaultDelayMs;
-    public int JitterMs { get; private set; }
+    public int JitterMs { get; private set; } = DefaultJitterMs;
     public string TargetSpec { get; private set; } = DefaultTargetSpec;
     public string? NearMissSpec { get; private set; }
     public int MaxAttempts { get; private set; }
@@ -27,7 +28,7 @@ public sealed class RerollOptions
     public static RerollOptions Create(
         long worldId = DefaultWorldId,
         int delayMs = DefaultDelayMs,
-        int jitterMs = 0,
+        int jitterMs = DefaultJitterMs,
         string targetSpec = DefaultTargetSpec,
         string? nearMissSpec = null,
         int maxAttempts = 0,
@@ -161,8 +162,8 @@ public sealed class RerollOptions
 
         Options:
           --world <long>                 Target world ID (default: 5012)
-          --delay-ms <int>               Min delay in ms between game-API HTTP requests per session (default: 0, no floor; AUTH_BASE is globally capped at >=2500ms)
-          --jitter-ms <int>              Optional random jitter ms added on top of request delays (default: 0)
+          --delay-ms <int>               Min delay in ms between game-API HTTP requests globally across workers (default: 250; AUTH_BASE is globally capped at >=2500ms)
+          --jitter-ms <int>              Optional random jitter ms added on top of request delays (default: 50)
           --target <spec>                Target rule, e.g. "Florence:3,Merlyn:1" (supports '|' OR clauses)
           --near-miss <spec>             Optional near-miss rule to also link & save, e.g. "Florence:1,Merlyn:1|Florence:2"
           --max-attempts <int>           Max guest attempts across all workers (0 = unlimited until target hit, default: 0)

@@ -79,6 +79,7 @@ public sealed class RerollSession
         TargetRule? nearMissRule,
         bool queryDropRates,
         SharedRequestThrottle? authBaseThrottle,
+        SharedRequestThrottle? gameApiThrottle,
         CancellationToken cancellationToken)
     {
         _attemptNumber = attemptNumber;
@@ -99,7 +100,7 @@ public sealed class RerollSession
 
         try
         {
-            _nm.ConfigureRequestDelay(options.DelayMs, options.JitterMs, authBaseThrottle);
+            _nm.ConfigureRequestDelay(options.DelayMs, options.JitterMs, authBaseThrottle, gameApiThrottle);
             _nm.SetCultureInfo(CultureInfo.GetCultureInfo("en-US"));
 
             var timeServerId = options.WorldId / 1000;

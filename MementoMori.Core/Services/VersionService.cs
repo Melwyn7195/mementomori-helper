@@ -105,7 +105,7 @@ public partial class VersionService
 
         while (true)
         {
-            var handler = new MeMoriHttpClientHandler { AppVersion = currentTryVersion };
+            using var handler = new MeMoriHttpClientHandler { AppVersion = currentTryVersion };
             using var client = new HttpClient(handler)
             {
                 Timeout = TimeSpan.FromSeconds(10),

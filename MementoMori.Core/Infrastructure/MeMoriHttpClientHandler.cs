@@ -79,6 +79,7 @@ public class MeMoriHttpClientHandler : DelegatingHandler
     public int RequestDelayJitterMs { get; set; }
     public Uri? AuthBaseUri { get; set; }
     public SharedRequestThrottle? AuthBaseThrottle { get; set; }
+    public SharedRequestThrottle? GameApiThrottle { get; set; }
     public int RequestCount { get; private set; }
 
     public event Action<string>? AccessTokenUpdated;
@@ -156,7 +157,8 @@ public class MeMoriHttpClientHandler : DelegatingHandler
         try
         {
             var isAuthBase = AuthBaseThrottle != null && IsAuthBaseRequest(request.RequestUri);
-            if (!isAuthBase && MinRequestDelayMs > 0 && _lastRequestEndTickMs > 0)
+            var useSharedGameThrottle = !isAuthBase && GameApiThrottle != null;
+            if (!isAuthBase && !useSharedGameThrottle && MinRequestDelayMs > 0 && _lastRequestEndTickMs > 0)
             {
                 var jitter = RequestDelayJitterMs > 0 ? Random.Shared.Next(0, RequestDelayJitterMs + 1) : 0;
                 var requiredDelayMs = MinRequestDelayMs + jitter;
@@ -177,6 +179,14 @@ public class MeMoriHttpClientHandler : DelegatingHandler
             if (isAuthBase)
             {
                 response = await AuthBaseThrottle!.ExecuteAsync(ct =>
+                {
+                    RequestCount++;
+                    return base.SendAsync(request, ct);
+                }, cancellationToken);
+            }
+            else if (useSharedGameThrottle)
+            {
+                response = await GameApiThrottle!.ExecuteAsync(ct =>
                 {
                     RequestCount++;
                     return base.SendAsync(request, ct);

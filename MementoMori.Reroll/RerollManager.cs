@@ -51,7 +51,7 @@ public sealed class RerollManager
     private Task? _runTask;
 
     public bool MasterReady { get; private set; }
-    public bool MasterSyncing { get; private set; } = true;
+    public bool MasterSyncing { get; private set; }
     public string? MasterError { get; private set; }
 
     public bool IsRunning => _runTask is { IsCompleted: false };
@@ -73,6 +73,22 @@ public sealed class RerollManager
     {
         _serviceProvider = serviceProvider;
         _logger = logger;
+    }
+
+    public bool TryBeginMasterSync()
+    {
+        lock (_stateLock)
+        {
+            if (MasterSyncing || IsRunning)
+            {
+                return false;
+            }
+
+            MasterSyncing = true;
+            MasterReady = false;
+            MasterError = null;
+            return true;
+        }
     }
 
     public void SetMasterSyncState(bool syncing, bool ready, string? error = null)
@@ -421,9 +437,24 @@ public sealed class RerollUiLoggerProvider : ILoggerProvider
             var msg = formatter(state, exception);
             if (exception != null)
             {
-                msg = $"{msg} ({exception.Message})";
+                msg = $"{msg} ({FormatExceptionMessage(exception)})";
             }
             _manager.AddLog(logLevel.ToString(), _shortCategory, msg);
+        }
+
+        private static string FormatExceptionMessage(Exception ex)
+        {
+            var messages = new List<string>();
+            for (var current = ex; current != null; current = current.InnerException)
+            {
+                if (!string.IsNullOrWhiteSpace(current.Message) &&
+                    !messages.Contains(current.Message, StringComparer.Ordinal))
+                {
+                    messages.Add(current.Message);
+                }
+            }
+
+            return messages.Count > 0 ? string.Join(" -> ", messages) : ex.GetType().Name;
         }
     }
 }

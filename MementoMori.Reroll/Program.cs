@@ -105,9 +105,25 @@ public static class Program
             var content = rerollManager.ExportMatchedAccountsJsonl();
             return Results.File(Encoding.UTF8.GetBytes(content), "application/x-ndjson", "reroll-hits.jsonl");
         });
+        app.MapPost("/api/master/retry", () =>
+        {
+            if (rerollManager.IsRunning)
+            {
+                return Results.BadRequest(new { error = "Cannot retry Master sync while a reroll run is in progress." });
+            }
+
+            if (!rerollManager.TryBeginMasterSync())
+            {
+                return Results.Ok(new { started = false, syncing = true });
+            }
+
+            _ = Task.Run(() => SyncMasterDataAsync(app.Services, rerollManager, alreadyMarkedSyncing: true));
+            return Results.Ok(new { started = true });
+        });
 
         // Start master data sync in background so WebUI opens immediately
-        _ = Task.Run(() => SyncMasterDataAsync(app.Services, rerollManager));
+        rerollManager.TryBeginMasterSync();
+        _ = Task.Run(() => SyncMasterDataAsync(app.Services, rerollManager, alreadyMarkedSyncing: true));
 
         var uiUrl = $"http://127.0.0.1:{port}";
         app.Lifetime.ApplicationStarted.Register(() =>
@@ -124,20 +140,52 @@ public static class Program
         return 0;
     }
 
-    private static async Task SyncMasterDataAsync(IServiceProvider services, RerollManager manager)
+    private static async Task SyncMasterDataAsync(IServiceProvider services, RerollManager manager, bool alreadyMarkedSyncing = false)
     {
+        if (!alreadyMarkedSyncing && !manager.TryBeginMasterSync())
+        {
+            return;
+        }
+
         try
         {
-            manager.SetMasterSyncState(syncing: true, ready: false);
             using var scope = services.CreateScope();
             var masterDataService = scope.ServiceProvider.GetRequiredService<MasterDataService>();
-            await masterDataService.SyncMasterDataAsync();
-            manager.SetMasterSyncState(syncing: false, ready: true);
+            await masterDataService.SyncMasterDataAsync(throwOnError: true);
+
+            if ((CharacterTable.GetArray()?.Length ?? 0) > 0 && (TimeServerTable.GetArray()?.Length ?? 0) > 0)
+            {
+                manager.SetMasterSyncState(syncing: false, ready: true);
+            }
+            else
+            {
+                manager.SetMasterSyncState(
+                    syncing: false,
+                    ready: false,
+                    error: masterDataService.LastSyncError ?? "Master data loaded empty (CharacterTable or TimeServerTable has 0 entries).");
+            }
         }
         catch (Exception ex)
         {
-            manager.SetMasterSyncState(syncing: false, ready: false, error: ex.Message);
+            var logger = services.GetService<ILoggerFactory>()?.CreateLogger("MementoMori.Reroll.Program");
+            logger?.LogError(ex, "Master data startup sync failed");
+            manager.SetMasterSyncState(syncing: false, ready: false, error: FormatExceptionMessage(ex));
         }
+    }
+
+    private static string FormatExceptionMessage(Exception ex)
+    {
+        var messages = new List<string>();
+        for (var current = ex; current != null; current = current.InnerException)
+        {
+            if (!string.IsNullOrWhiteSpace(current.Message) &&
+                !messages.Contains(current.Message, StringComparer.Ordinal))
+            {
+                messages.Add(current.Message);
+            }
+        }
+
+        return messages.Count > 0 ? string.Join(" -> ", messages) : ex.GetType().Name;
     }
 
     private static int ParsePort(string[] args, int defaultPort)

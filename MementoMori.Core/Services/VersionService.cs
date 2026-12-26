@@ -28,6 +28,7 @@ public partial class VersionService
     public string? MasterVersion { get; private set; }
     public string? MasterUriFormat { get; private set; }
     public string? AssetCatalogUriFormat { get; private set; }
+    public string? LastError { get; private set; }
 
     [AutoConstructorInitializer]
     private void Initialize()
@@ -39,11 +40,12 @@ public partial class VersionService
     /// <summary>
     /// 刷新并探测最新版本
     /// </summary>
-    public async Task RefreshVersionAsync()
+    public async Task RefreshVersionAsync(bool throwOnError = false)
     {
         await _updateLock.WaitAsync();
         try
         {
+            LastError = null;
             _logger.LogInformation("Refreshing game version info...");
 
             // 1. 尝试从官网获取最新版本
@@ -59,7 +61,12 @@ public partial class VersionService
         }
         catch (Exception ex)
         {
+            LastError = FormatExceptionMessage(ex);
             _logger.LogError(ex, "Failed to refresh version info");
+            if (throwOnError)
+            {
+                throw;
+            }
         }
         finally
         {
@@ -188,6 +195,8 @@ public partial class VersionService
 
                     throw new Exception($"API Error: {error.ErrorCode}");
                 }
+
+                throw new InvalidOperationException($"Missing ortegastatuscode header from {uri} (HTTP {(int)response.StatusCode})");
             }
             catch (Exception ex)
             {
@@ -195,5 +204,20 @@ public partial class VersionService
                 throw;
             }
         }
+    }
+
+    private static string FormatExceptionMessage(Exception ex)
+    {
+        var messages = new List<string>();
+        for (var current = ex; current != null; current = current.InnerException)
+        {
+            if (!string.IsNullOrWhiteSpace(current.Message) &&
+                !messages.Contains(current.Message, StringComparer.Ordinal))
+            {
+                messages.Add(current.Message);
+            }
+        }
+
+        return messages.Count > 0 ? string.Join(" -> ", messages) : ex.GetType().Name;
     }
 }

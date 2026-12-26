@@ -18,7 +18,10 @@ public partial class MasterDataService : BackgroundService
     private readonly VersionService _versionService;
     private readonly string _masterPath = "Master";
     private HttpClient _unityHttpClient;
+    [AutoConstructorIgnore] private readonly SemaphoreSlim _syncLock = new(1, 1);
+    private DateTimeOffset _lastSuccessfulSyncUtc = DateTimeOffset.MinValue;
 
+    public string? LastSyncError { get; private set; }
     public static event Action? MastersUpdated;
 
     [AutoConstructorInitializer]
@@ -45,8 +48,15 @@ public partial class MasterDataService : BackgroundService
         {
             try
             {
-                // 同步 Master 数据 (内部会自动刷新版本)
-                await SyncMasterDataAsync(stoppingToken);
+                if (HasLoadedCoreMasters() && DateTimeOffset.UtcNow - _lastSuccessfulSyncUtc < TimeSpan.FromMinutes(5))
+                {
+                    _logger.LogInformation("Skipping initial background Master sync because a fresh sync already completed.");
+                }
+                else
+                {
+                    // 同步 Master 数据 (内部会自动刷新版本)
+                    await SyncMasterDataAsync(stoppingToken);
+                }
             }
             catch (Exception ex)
             {
@@ -62,78 +72,178 @@ public partial class MasterDataService : BackgroundService
     /// <summary>
     /// 同步 Master 数据文件
     /// </summary>
-    public async Task SyncMasterDataAsync(CancellationToken ct = default)
+    public async Task SyncMasterDataAsync(CancellationToken ct = default, bool throwOnError = false)
     {
+        await _syncLock.WaitAsync(ct);
         try
         {
-            // 确保版本信息是最新的
-            await _versionService.RefreshVersionAsync();
-
-            if (string.IsNullOrEmpty(_versionService.MasterVersion) || string.IsNullOrEmpty(_versionService.MasterUriFormat))
+            if (!throwOnError && HasLoadedCoreMasters() && DateTimeOffset.UtcNow - _lastSuccessfulSyncUtc < TimeSpan.FromMinutes(5))
             {
-                _logger.LogWarning("Cannot sync master data: MasterVersion or MasterUriFormat is missing.");
+                _logger.LogInformation("Skipping Master sync because a fresh sync already completed.");
                 return;
             }
 
-            _logger.LogInformation("Starting Master data sync for version {Version}...", _versionService.MasterVersion);
+            LastSyncError = null;
 
-            // 下载 master-catalog
-            var catalogUrl = string.Format(_versionService.MasterUriFormat!, _versionService.MasterVersion, "master-catalog");
-            var catalogBytes = await _unityHttpClient.GetByteArrayAsync(catalogUrl, ct);
-            var catalog = MessagePackSerializer.Deserialize<MasterBookCatalog>(catalogBytes);
-
-            int updatedCount = 0;
-            int skippedCount = 0;
-
-            // 允许下载的语言包后缀（可选，如果想精简可以加过滤）
-            HashSet<string> allowedLangMb = new()
+            try
             {
-                "TextResourceJaJpMB",
-                "TextResourceZhTwMB",
-                "TextResourceZhCnMB",
-                "TextResourceEnUsMB",
-                "TextResourceKoKrMB"
-            };
+                // 确保版本信息是最新的
+                await _versionService.RefreshVersionAsync(throwOnError: throwOnError);
 
-            foreach (var (name, info) in catalog.MasterBookInfoMap)
-            {
-                // 过滤不需要的语言包
-                if (name.StartsWith("TextResource") && !allowedLangMb.Contains(name))
-                    continue;
-
-                var localFile = Path.Combine(_masterPath, name);
-                
-                // 校验 MD5
-                if (File.Exists(localFile))
+                if (string.IsNullOrEmpty(_versionService.MasterVersion) || string.IsNullOrEmpty(_versionService.MasterUriFormat))
                 {
-                    var localHash = await CalculateMd5Async(localFile);
-                    if (localHash.Equals(info.Hash, StringComparison.OrdinalIgnoreCase))
+                    var err = "Cannot sync master data: MasterVersion or MasterUriFormat is missing" +
+                              (!string.IsNullOrEmpty(_versionService.LastError) ? $" ({_versionService.LastError})" : ".");
+                    LastSyncError = err;
+                    _logger.LogWarning("{Error}", err);
+
+                    if (HasLoadedCoreMasters() || TryLoadCachedMasters())
                     {
-                        skippedCount++;
-                        continue;
+                        _logger.LogWarning("Using cached local Master data because version info could not be refreshed.");
+                        return;
                     }
+
+                    if (throwOnError)
+                    {
+                        throw new InvalidOperationException(err);
+                    }
+
+                    return;
                 }
 
-                // 下载更新
-                _logger.LogDebug("Downloading {Name}...", name);
-                var mbUrl = string.Format(_versionService.MasterUriFormat!, _versionService.MasterVersion, name);
-                var mbBytes = await _unityHttpClient.GetByteArrayAsync(mbUrl, ct);
-                
-                await File.WriteAllBytesAsync(localFile, mbBytes, ct);
-                updatedCount++;
+                _logger.LogInformation("Starting Master data sync for version {Version}...", _versionService.MasterVersion);
+
+                // 下载 master-catalog
+                var catalogUrl = string.Format(_versionService.MasterUriFormat!, _versionService.MasterVersion, "master-catalog");
+                var catalogBytes = await _unityHttpClient.GetByteArrayAsync(catalogUrl, ct);
+                var catalog = MessagePackSerializer.Deserialize<MasterBookCatalog>(catalogBytes);
+
+                int updatedCount = 0;
+                int skippedCount = 0;
+
+                // 允许下载的语言包后缀（可选，如果想精简可以加过滤）
+                HashSet<string> allowedLangMb = new()
+                {
+                    "TextResourceJaJpMB",
+                    "TextResourceZhTwMB",
+                    "TextResourceZhCnMB",
+                    "TextResourceEnUsMB",
+                    "TextResourceKoKrMB"
+                };
+
+                foreach (var (name, info) in catalog.MasterBookInfoMap)
+                {
+                    // 过滤不需要的语言包
+                    if (name.StartsWith("TextResource") && !allowedLangMb.Contains(name))
+                        continue;
+
+                    var localFile = Path.Combine(_masterPath, name);
+
+                    // 校验 MD5
+                    if (File.Exists(localFile))
+                    {
+                        var localHash = await CalculateMd5Async(localFile);
+                        if (localHash.Equals(info.Hash, StringComparison.OrdinalIgnoreCase))
+                        {
+                            skippedCount++;
+                            continue;
+                        }
+                    }
+
+                    // 下载更新
+                    _logger.LogDebug("Downloading {Name}...", name);
+                    var mbUrl = string.Format(_versionService.MasterUriFormat!, _versionService.MasterVersion, name);
+                    var mbBytes = await _unityHttpClient.GetByteArrayAsync(mbUrl, ct);
+
+                    var tmpFile = $"{localFile}.{Guid.NewGuid():N}.tmp";
+                    try
+                    {
+                        await File.WriteAllBytesAsync(tmpFile, mbBytes, ct);
+                        File.Move(tmpFile, localFile, overwrite: true);
+                    }
+                    catch
+                    {
+                        try { if (File.Exists(tmpFile)) File.Delete(tmpFile); } catch { }
+                        throw;
+                    }
+
+                    updatedCount++;
+                }
+
+                _logger.LogInformation("Master sync completed. Updated: {Updated}, Skipped: {Skipped}", updatedCount, skippedCount);
+
+                Masters.LoadAllMasters();
+                if (!HasLoadedCoreMasters())
+                {
+                    throw new InvalidOperationException("Master data loaded empty (CharacterTable or TimeServerTable has 0 entries).");
+                }
+
+                _lastSuccessfulSyncUtc = DateTimeOffset.UtcNow;
+                LastSyncError = null;
+
+                // 语言包可能刚被覆盖, 让本地化缓存下次请求重新读文件
+                if (updatedCount > 0) MastersUpdated?.Invoke();
+            }
+            catch (Exception ex)
+            {
+                var formattedError = FormatExceptionMessage(ex);
+                LastSyncError = formattedError;
+                _logger.LogError(ex, "Failed to sync master data from {Url}: {Error}", _versionService.MasterUriFormat, formattedError);
+
+                if (HasLoadedCoreMasters() || TryLoadCachedMasters())
+                {
+                    _logger.LogWarning("Loaded cached local Master data as fallback after sync failure.");
+                    return;
+                }
+
+                if (throwOnError)
+                {
+                    throw;
+                }
+            }
+        }
+        finally
+        {
+            _syncLock.Release();
+        }
+    }
+
+    private static bool HasLoadedCoreMasters() =>
+        (Masters.CharacterTable.GetArray()?.Length ?? 0) > 0 &&
+        (Masters.TimeServerTable.GetArray()?.Length ?? 0) > 0;
+
+    private bool TryLoadCachedMasters()
+    {
+        try
+        {
+            if (!File.Exists(Path.Combine(_masterPath, "CharacterMB")))
+            {
+                return false;
             }
 
-            _logger.LogInformation("Master sync completed. Updated: {Updated}, Skipped: {Skipped}", updatedCount, skippedCount);
-
             Masters.LoadAllMasters();
-
-            // 语言包可能刚被覆盖, 让本地化缓存下次请求重新读文件
-            if (updatedCount > 0) MastersUpdated?.Invoke();
+            return HasLoadedCoreMasters();
         }
         catch (Exception ex)
         {
-            _logger.LogError(ex, "Failed to sync master data from {Url}", _versionService.MasterUriFormat);
+            _logger.LogWarning(ex, "Failed to load cached local Master data from {MasterPath}", _masterPath);
+            return false;
         }
+    }
+
+    private static string FormatExceptionMessage(Exception ex)
+    {
+        var messages = new List<string>();
+        for (var current = ex; current != null; current = current.InnerException)
+        {
+            if (!string.IsNullOrWhiteSpace(current.Message) &&
+                !messages.Contains(current.Message, StringComparer.Ordinal))
+            {
+                messages.Add(current.Message);
+            }
+        }
+
+        return messages.Count > 0 ? string.Join(" -> ", messages) : ex.GetType().Name;
     }
 
     private async Task<string> CalculateMd5Async(string path)

@@ -2,8 +2,10 @@ const $ = (id) => document.getElementById(id);
 
 let metadataLoaded = false;
 let latestStatus = null;
+let bannerFromStatus = false;
 
-function showError(msg) {
+function showError(msg, fromStatus = false) {
+  bannerFromStatus = Boolean(msg) && fromStatus;
   const el = $("errorBanner");
   if (!msg) {
     el.classList.add("hidden");
@@ -34,7 +36,15 @@ async function fetchMetadata() {
   try {
     const res = await fetch("/api/metadata");
     const data = await res.json();
-    if (!data.ready) return;
+    if (
+      !data.ready ||
+      !Array.isArray(data.characters) ||
+      data.characters.length === 0 ||
+      !Array.isArray(data.timeServers) ||
+      data.timeServers.length === 0
+    ) {
+      return;
+    }
 
     const picker = $("charPicker");
     picker.innerHTML = '<option value="">+ Insert character...</option>';
@@ -88,13 +98,22 @@ function renderStatus(data) {
     runBadge.textContent = "Idle";
   }
 
+  const retryMasterBtn = $("retryMasterBtn");
+  if (!data.masterReady && !data.masterSyncing && !data.isRunning) {
+    retryMasterBtn.classList.remove("hidden");
+  } else {
+    retryMasterBtn.classList.add("hidden");
+  }
+
   $("startBtn").disabled = !data.masterReady || data.isRunning;
   $("stopBtn").disabled = !data.isRunning;
 
   if (data.lastError) {
-    showError(data.lastError);
+    showError(data.lastError, true);
   } else if (data.masterError) {
-    showError(`Master data sync failed: ${data.masterError}`);
+    showError(`Master data sync failed: ${data.masterError}`, true);
+  } else if (bannerFromStatus) {
+    showError("", false);
   }
 
   const s = data.stats || {};
@@ -249,6 +268,26 @@ $("stopBtn").addEventListener("click", async () => {
 $("clearAccountsBtn").addEventListener("click", async () => {
   await fetch("/api/accounts/clear", { method: "POST" });
   await poll();
+});
+
+$("retryMasterBtn").addEventListener("click", async () => {
+  const btn = $("retryMasterBtn");
+  btn.disabled = true;
+  if (bannerFromStatus) {
+    showError("", false);
+  }
+  try {
+    const res = await fetch("/api/master/retry", { method: "POST" });
+    if (!res.ok) {
+      const body = await res.json().catch(() => ({}));
+      showError(body.error || "Failed to retry Master sync.");
+    }
+    await poll();
+  } catch {
+    showError("Failed to retry Master sync.");
+  } finally {
+    btn.disabled = false;
+  }
 });
 
 document.querySelectorAll(".tab").forEach((btn) => {

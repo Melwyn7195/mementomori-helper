@@ -22,6 +22,10 @@ public static class BountyQuestAutoFormationUtil
         var bountyQuestStartInfos = new List<BountyQuestStartInfo>();
         // ongoing quests
         var ongoingQuest = getListResponse.UserBountyQuestDtoInfos.Where(d => d.BountyQuestEndTime > 0).Select(d => d.BountyQuestId).ToList();
+        // own characters shared as support members
+        var sharedGuids = getListResponse.SelfUserBountyQuestMemberDtoInfos?
+            .Select(x => x.UserCharacterGuid)
+            .ToHashSet() ?? new HashSet<string>();
         foreach (var bountyQuestInfos in getListResponse.BountyQuestInfos
                      .Where(d => !ongoingQuest.Contains(d.BountyQuestId)) // exclude ongoing quests
                      .Where(d => !diamondQuestOnly || (d.BountyQuestType == BountyQuestType.Solo && d.RewardItems.Exists(x => x.IsCurrency()))) // diamond quests only
@@ -34,7 +38,7 @@ public static class BountyQuestAutoFormationUtil
 
             // characters to be used
             var userCharacterDtoInfos = userSyncData.UserCharacterDtoInfos
-                .Where(d => !usedCharacterGuids.Contains(d.Guid)) // exclude used characters
+                .Where(d => !usedCharacterGuids.Contains(d.Guid) && !sharedGuids.Contains(d.Guid)) // exclude used and shared characters
                 .OrderBy(d => d.RarityFlags) // sort by rarity
                 .ToList();
             // if guerrilla, sort by rarity and element type

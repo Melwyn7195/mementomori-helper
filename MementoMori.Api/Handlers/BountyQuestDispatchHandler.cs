@@ -201,7 +201,11 @@ public partial class BountyQuestDispatchHandler : IGameActionHandler
             }
             catch (Exception ex)
             {
-                _logger.LogError(ex, "Failed to dispatch bounty quest {BountyQuestId}", bountyQuestStartInfo.BountyQuestId);
+                var members = bountyQuestStartInfo.BountyQuestMemberInfos == null
+                    ? string.Empty
+                    : string.Join(", ", bountyQuestStartInfo.BountyQuestMemberInfos.Select(m =>
+                        $"CharacterId={m.CharacterId}, PlayerId={m.PlayerId}, UserCharacterGuid={m.UserCharacterGuid}"));
+                _logger.LogError(ex, "Failed to dispatch bounty quest {BountyQuestId} with members [{Members}]", bountyQuestStartInfo.BountyQuestId, members);
             }
         }
     }

@@ -1,0 +1,33 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0-android</TargetFramework>
+    <SupportedOSPlatformVersion>26</SupportedOSPlatformVersion>
+    <OutputType>Exe</OutputType>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <RootNamespace>MementoMoriRerollApk</RootNamespace>
+    <ApplicationTitle>MementoMori Reroll</ApplicationTitle>
+    <ApplicationId>io.github.melwyn7195.mementomorireroll</ApplicationId>
+    <ApplicationVersion>1</ApplicationVersion>
+    <ApplicationDisplayVersion>1.0.0</ApplicationDisplayVersion>
+    <RuntimeIdentifiers>android-arm64;android-x64</RuntimeIdentifiers>
+    <PublishTrimmed>false</PublishTrimmed>
+    <AndroidLinkMode>None</AndroidLinkMode>
+    <RunAOTCompilation>false</RunAOTCompilation>
+    <AndroidEnableMarshalMethods>false</AndroidEnableMarshalMethods>
+    <UseNativeHttpHandler>false</UseNativeHttpHandler>
+    <AndroidPackageFormat>apk</AndroidPackageFormat>
+    <DisableTransitiveFrameworkReferences>true</DisableTransitiveFrameworkReferences>
+    <ValidateExecutableReferencesMatchSelfContained>false</ValidateExecutableReferencesMatchSelfContained>
+    <AspNetCoreShared>$(NetCoreRoot)shared/Microsoft.AspNetCore.App/$(BundledNETCoreAppPackageVersion)/</AspNetCoreShared>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\MementoMori.Reroll\MementoMori.Reroll.csproj" GlobalPropertiesToRemove="RuntimeIdentifier;SelfContained" />
+    <Reference Include="$(AspNetCoreShared)*.dll" Exclude="$(AspNetCoreShared)aspnetcorev2_inprocess.dll" />
+  </ItemGroup>
+
+  <Target Name="CheckAspNetCoreShared" BeforeTargets="ResolveAssemblyReferences">
+    <Error Condition="!Exists('$(AspNetCoreShared)')" Text="ASP.NET Core shared framework not found at $(AspNetCoreShared)" />
+  </Target>
+</Project>

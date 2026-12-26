@@ -129,7 +129,7 @@ function renderStatus(data) {
           <td class="mono">${escapeHtml(acc.linkPassword)}</td>
           <td>${acc.linkVerified ? "Yes" : "No"}</td>
           <td class="wrap">${escapeHtml((acc.pulledSrs || []).join(", "))}</td>
-          <td><button class="btn btn-secondary btn-sm" onclick="copyAccount(${idx})">Copy</button></td>
+          <td><button class="btn btn-secondary btn-sm" onclick="copyAccount(${idx}, this)">Copy</button></td>
         </tr>`;
       })
       .join("");
@@ -167,11 +167,27 @@ function renderStatus(data) {
   }
 }
 
-window.copyAccount = async (idx) => {
+window.copyAccount = async (idx, btn) => {
   const acc = latestStatus?.matchedAccounts?.[idx];
   if (!acc) return;
   const text = `World: ${acc.worldId} | UserId: ${acc.userId} | Password: ${acc.linkPassword} | ClientKey: ${acc.clientKey}`;
-  await navigator.clipboard.writeText(text);
+  try {
+    await navigator.clipboard.writeText(text);
+  } catch {
+    const ta = document.createElement("textarea");
+    ta.value = text;
+    ta.style.position = "fixed";
+    ta.style.opacity = "0";
+    document.body.appendChild(ta);
+    ta.select();
+    document.execCommand("copy");
+    document.body.removeChild(ta);
+  }
+  if (btn) {
+    const orig = btn.textContent;
+    btn.textContent = "Copied!";
+    setTimeout(() => { btn.textContent = orig; }, 1500);
+  }
 };
 
 async function poll() {

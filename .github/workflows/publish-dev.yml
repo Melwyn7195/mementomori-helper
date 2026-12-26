@@ -177,3 +177,55 @@ jobs:
         with:
           files: release/MementoMori-Reroll-win-x64.exe
           body_path: release-notes.md
+
+  publish-reroll-android:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+      - name: Install Android workload
+        run: |
+          dotnet workload install android
+          dotnet build MementoMori.Reroll.Android -t:InstallAndroidDependencies -f net10.0-android -p:AndroidSdkDirectory=$ANDROID_HOME -p:AcceptAndroidSDKLicenses=True
+      - name: Build APK
+        env:
+          KEYSTORE_BASE64_ENCODED: ${{ secrets.KEYSTORE_BASE64_ENCODED }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+        run: |
+          SIGN=()
+          if [ -n "$KEYSTORE_BASE64_ENCODED" ]; then
+            echo "$KEYSTORE_BASE64_ENCODED" | base64 -d > "$RUNNER_TEMP/mementomori-helper.keystore"
+            SIGN=(-p:AndroidKeyStore=true "-p:AndroidSigningKeyStore=$RUNNER_TEMP/mementomori-helper.keystore" -p:AndroidSigningKeyAlias=mementomori-helper
+                  -p:AndroidSigningStorePass=env:KEYSTORE_PASSWORD -p:AndroidSigningKeyPass=env:KEYSTORE_PASSWORD)
+          fi
+          VERSION=0.0.0
+          [[ $GITHUB_REF == refs/tags/v* ]] && VERSION=${GITHUB_REF_NAME#v}
+          dotnet publish MementoMori.Reroll.Android -c Release -p:AndroidSdkDirectory=$ANDROID_HOME -p:ApplicationDisplayVersion=$VERSION -p:ApplicationVersion=${{ github.run_number }} "${SIGN[@]}" -o publish-reroll-android
+          cp publish-reroll-android/*-Signed.apk MementoMori-Reroll-android.apk
+      - name: Prepare release notes
+        run: |
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
+            RELEASE_VERSION="${GITHUB_REF_NAME#v}" node scripts/release-notes.mjs
+          else
+            RELEASE_VERSION="" node scripts/release-notes.mjs
+          fi
+      - name: Create Dev Release
+        uses: softprops/action-gh-release@v2
+        if: github.ref == 'refs/heads/master'
+        with:
+          files: MementoMori-Reroll-android.apk
+          tag_name: dev
+          prerelease: true
+          body_path: release-notes.md
+      - name: Create Release
+        uses: softprops/action-gh-release@v2
+        if: startsWith(github.ref, 'refs/tags/')
+        with:
+          files: MementoMori-Reroll-android.apk
+          body_path: release-notes.md

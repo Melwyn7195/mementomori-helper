@@ -117,9 +117,18 @@ public partial class GuildDefenseHandler : IGameActionHandler
 
             try
             {
+                var syncMatchingNumber = guildBaseInfo.GuildSyncData?.MatchingNumber ?? 0;
+                var defaultMatchingNumber = guildBaseInfo.DefaultGlobalGvgMatchingNumber;
                 var matchingNumber = battleType == BattleType.GrandBattle
-                    ? guildBaseInfo.DefaultGlobalGvgMatchingNumber
+                    ? (syncMatchingNumber > 0 ? syncMatchingNumber : defaultMatchingNumber)
                     : 0;
+
+                if (battleType == BattleType.GrandBattle)
+                {
+                    _logger.LogInformation(
+                        "GVG [{Mode}] user {UserId} opening map with matchingNumber={MatchingNumber} (guildSyncMatchingNumber={GuildSyncMatchingNumber}, defaultGlobalGvgMatchingNumber={DefaultGlobalGvgMatchingNumber})",
+                        battleType, userId, matchingNumber, syncMatchingNumber, defaultMatchingNumber);
+                }
 
                 receiver.IsCastleInfoUpdated = false;
                 client.SendGvgOpenMap(battleType, matchingNumber);
@@ -157,10 +166,10 @@ public partial class GuildDefenseHandler : IGameActionHandler
                     var summary = relatedCastles.Count > 0 ? string.Join("; ", relatedCastles) : "none";
 
                     _logger.LogInformation(
-                        "GVG [{Mode}] user {UserId} no deployable castles: matchingNumber={MatchingNumber}, totalCastles={TotalCastles}, guildId={GuildId}, relatedCastles=[{RelatedCastles}]",
-                        battleType, userId, matchingNumber, receiver.CastleInfos.Count, guildId, summary);
+                        "GVG [{Mode}] user {UserId} no deployable castles: matchingNumber={MatchingNumber}, guildSyncMatchingNumber={GuildSyncMatchingNumber}, defaultGlobalGvgMatchingNumber={DefaultGlobalGvgMatchingNumber}, totalCastles={TotalCastles}, guildId={GuildId}, relatedCastles=[{RelatedCastles}]",
+                        battleType, userId, matchingNumber, syncMatchingNumber, defaultMatchingNumber, receiver.CastleInfos.Count, guildId, summary);
                     await _jobLogger.LogAsync(userId,
-                        $"[{modeLabel}] {Text.T("No deployable castles available")} (matching={matchingNumber}, total={receiver.CastleInfos.Count}, related=[{summary}])");
+                        $"[{modeLabel}] {Text.T("No deployable castles available")} (matching={matchingNumber}, syncMatching={syncMatchingNumber}, defaultMatching={defaultMatchingNumber}, total={receiver.CastleInfos.Count}, related=[{summary}])");
                     return;
                 }
 

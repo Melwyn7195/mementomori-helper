@@ -128,6 +128,8 @@ export default {
     'SETTINGS_BATTLE_STRATEGY_HIGHEST_BP': '최고 전투력',
     'SETTINGS_BATTLE_EXCLUDE_PLAYER_IDS': '제외 플레이어 ID (쉼표 구분)',
     'SETTINGS_BATTLE_EXCLUDE_PLACEHOLDER': '예: 12345, 67890',
+    'SETTINGS_BATTLE_MAX_BATTLES': '회당 최대 전투 횟수',
+    'SETTINGS_BATTLE_MAX_BATTLES_DESC': '실행당 최대 전투 횟수 (0 = 무료 횟수 모두 사용)',
     'SETTINGS_BATTLE_CHARACTER_FILTER': '캐릭터 필터 (특정 캐릭터 포함 팀 제외)',
     'SETTINGS_BATTLE_ADD_CHARACTER': '캐릭터 추가',
     'SETTINGS_BATTLE_NO_CHARACTER_FILTER': '캐릭터 필터 미설정',

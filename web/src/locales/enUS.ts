@@ -142,6 +142,8 @@ export default {
     'SETTINGS_BATTLE_STRATEGY_HIGHEST_BP': 'Highest Battle Power',
     'SETTINGS_BATTLE_EXCLUDE_PLAYER_IDS': 'Exclude Player IDs (comma separated)',
     'SETTINGS_BATTLE_EXCLUDE_PLACEHOLDER': 'e.g.: 12345, 67890',
+    'SETTINGS_BATTLE_MAX_BATTLES': 'Max Battles Per Run',
+    'SETTINGS_BATTLE_MAX_BATTLES_DESC': 'Maximum battles to fight per run (0 = use all free daily attempts)',
     'SETTINGS_BATTLE_CHARACTER_FILTER': 'Character Filter (exclude teams with specific characters)',
     'SETTINGS_BATTLE_ADD_CHARACTER': 'Add Character',
     'SETTINGS_BATTLE_NO_CHARACTER_FILTER': 'No character filter configured',

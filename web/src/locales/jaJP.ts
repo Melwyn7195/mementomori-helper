@@ -128,6 +128,8 @@ export default {
     'SETTINGS_BATTLE_STRATEGY_HIGHEST_BP': '最高戦力',
     'SETTINGS_BATTLE_EXCLUDE_PLAYER_IDS': '除外プレイヤーID (カンマ区切り)',
     'SETTINGS_BATTLE_EXCLUDE_PLACEHOLDER': '例: 12345, 67890',
+    'SETTINGS_BATTLE_MAX_BATTLES': '1回の最大対戦回数',
+    'SETTINGS_BATTLE_MAX_BATTLES_DESC': '1回の実行で戦う最大回数（0 = 無料回数をすべて使用）',
     'SETTINGS_BATTLE_CHARACTER_FILTER': 'キャラクターフィルター (特定キャラを含むチームを除外)',
     'SETTINGS_BATTLE_ADD_CHARACTER': 'キャラを追加',
     'SETTINGS_BATTLE_NO_CHARACTER_FILTER': 'キャラフィルター未設定',

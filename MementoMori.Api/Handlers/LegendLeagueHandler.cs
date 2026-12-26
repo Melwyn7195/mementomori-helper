@@ -39,9 +39,15 @@ public partial class LegendLeagueHandler : IGameActionHandler
 
         var characterDetailInfoDict = new Dictionary<long, List<(string? guid, CharacterDetailInfo? details)>>();
         int count = 10; // 限制单次任务最多打10次，防止死循环
+        int battlesStarted = 0;
 
         while (count-- > 0)
         {
+            if (legendLeague.MaxBattles > 0 && battlesStarted >= legendLeague.MaxBattles)
+            {
+                break;
+            }
+
             try
             {
                 // 1. 获取竞技场信息
@@ -86,6 +92,7 @@ public partial class LegendLeagueHandler : IGameActionHandler
                 // 5. 开始战斗
                 var startResp = await nm.SendRequest<LegendLeagueStartRequest, LegendLeagueStartResponse>(
                     new LegendLeagueStartRequest { RivalPlayerId = targetPlayerId });
+                battlesStarted++;
 
                 bool isWin = startResp.BattleResult.SimulationResult.BattleEndInfo.IsWinAttacker();
                 string rivalName = startResp.RivalPlayerInfo?.PlayerName ?? "Unknown";

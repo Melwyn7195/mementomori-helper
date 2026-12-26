@@ -37,8 +37,14 @@ public partial class ArenaPvpHandler : IGameActionHandler
         await _jobLogger.LogAsync(userId, Text.T("ArenaChecking"));
 
         int count = 10; // 限制单次任务最大对战次数
+        int battlesStarted = 0;
         while (count-- > 0)
         {
+            if (battleLeague.MaxBattles > 0 && battlesStarted >= battleLeague.MaxBattles)
+            {
+                break;
+            }
+
             try
             {
                 // 1. 获取竞技场信息
@@ -79,6 +85,7 @@ public partial class ArenaPvpHandler : IGameActionHandler
                     RivalPlayerId = target.playerId,
                     RivalPlayerRank = target.rank
                 });
+                battlesStarted++;
 
                 bool isWin = startResp.BattleResult.SimulationResult.BattleEndInfo.IsWinAttacker();
                 string rivalName = startResp.RivalPlayerInfo?.PlayerName ?? "Unknown";

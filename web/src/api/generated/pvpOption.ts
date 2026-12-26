@@ -10,4 +10,5 @@ export class PvpOption {
     selectStrategy: TargetSelectStrategy;
     characterFilters: CharacterFilter[] = [];
     excludePlayerIds: number[] = [];
+    maxBattles?: number;
 }

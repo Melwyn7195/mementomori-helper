@@ -188,6 +188,11 @@ export function BattleSection({
             onUpdatePvp(type, { ...config, excludePlayerIds: ids });
         };
 
+        const handleMaxBattlesChange = (val: string) => {
+            const parsed = parseInt(val, 10);
+            onUpdatePvp(type, { ...config, maxBattles: Number.isFinite(parsed) && parsed >= 0 ? parsed : 0 });
+        };
+
         const removeFilter = (index: number) => {
             const newFilters = [...config.characterFilters];
             newFilters.splice(index, 1);
@@ -233,6 +238,17 @@ export function BattleSection({
                             onChange={(e) => handleExcludeIdsChange(e.target.value)}
                             placeholder={t('SETTINGS_BATTLE_EXCLUDE_PLACEHOLDER')}
                         />
+                    </div>
+
+                    <div className="space-y-2">
+                        <Label>{t('SETTINGS_BATTLE_MAX_BATTLES')}</Label>
+                        <Input
+                            type="number"
+                            min={0}
+                            value={config.maxBattles ?? 0}
+                            onChange={(e) => handleMaxBattlesChange(e.target.value)}
+                        />
+                        <p className="text-xs text-muted-foreground">{t('SETTINGS_BATTLE_MAX_BATTLES_DESC')}</p>
                     </div>
 
                     <div className="space-y-2">

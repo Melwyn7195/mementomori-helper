@@ -46,6 +46,7 @@ public static class Program
         var noBrowser = args.Contains("--no-browser");
 
         var builder = WebApplication.CreateBuilder(isCliMode ? Array.Empty<string>() : args);
+        builder.Logging.AddFilter("Microsoft.AspNetCore", LogLevel.Warning);
         if (!isCliMode && string.IsNullOrEmpty(Environment.GetEnvironmentVariable("ASPNETCORE_URLS")))
         {
             builder.WebHost.UseUrls($"http://127.0.0.1:{port}");

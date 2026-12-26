@@ -262,14 +262,38 @@ public sealed class RerollManager
         }
 
         var enTexts = RerollOptions.LoadEnglishTextMap();
-        var characters = (CharacterTable.GetArray() ?? Array.Empty<CharacterMB>())
-            .Where(c => c.RarityFlags >= CharacterRarityFlags.SR)
+        var eligible = (CharacterTable.GetArray() ?? Array.Empty<CharacterMB>())
+            .Where(c => c.IsIgnore != true
+                && !c.IsCollaborationCharacter
+                && c.RarityFlags >= CharacterRarityFlags.SR)
             .Select(c => new
             {
-                id = c.Id,
-                name = RerollOptions.GetEnglishShortName(c, enTexts),
-                rarity = c.RarityFlags.ToString(),
-                element = c.ElementType.ToString()
+                Character = c,
+                DisplayName = RerollOptions.GetEnglishName(c, enTexts)
+            })
+            .Where(x => !string.IsNullOrWhiteSpace(x.DisplayName))
+            .ToList();
+
+        var nameCounts = eligible
+            .GroupBy(x => x.DisplayName, StringComparer.OrdinalIgnoreCase)
+            .ToDictionary(g => g.Key, g => g.Count(), StringComparer.OrdinalIgnoreCase);
+
+        var characters = eligible
+            .Select(x =>
+            {
+                var isDuplicate = nameCounts[x.DisplayName] > 1;
+                return new
+                {
+                    id = x.Character.Id,
+                    name = isDuplicate
+                        ? $"{x.DisplayName} [{x.Character.ElementType}] #{x.Character.Id}"
+                        : x.DisplayName,
+                    value = isDuplicate
+                        ? x.Character.Id.ToString()
+                        : x.DisplayName,
+                    rarity = x.Character.RarityFlags.ToString(),
+                    element = x.Character.ElementType.ToString()
+                };
             })
             .OrderBy(c => c.name, StringComparer.OrdinalIgnoreCase)
             .ToList();
@@ -375,18 +399,21 @@ public sealed class RerollUiLoggerProvider : ILoggerProvider
     private sealed class RerollUiLogger : ILogger
     {
         private readonly string _shortCategory;
+        private readonly bool _isAspNetCore;
         private readonly RerollManager _manager;
 
         public RerollUiLogger(string categoryName, RerollManager manager)
         {
             var lastDot = categoryName.LastIndexOf('.');
             _shortCategory = lastDot >= 0 ? categoryName[(lastDot + 1)..] : categoryName;
+            _isAspNetCore = categoryName.StartsWith("Microsoft.AspNetCore", StringComparison.Ordinal);
             _manager = manager;
         }
 
         public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
 
-        public bool IsEnabled(LogLevel logLevel) => logLevel >= LogLevel.Information;
+        public bool IsEnabled(LogLevel logLevel) =>
+            _isAspNetCore ? logLevel >= LogLevel.Warning : logLevel >= LogLevel.Information;
 
         public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
         {

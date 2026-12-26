@@ -40,7 +40,7 @@ async function fetchMetadata() {
     picker.innerHTML = '<option value="">+ Insert character...</option>';
     for (const c of data.characters) {
       const opt = document.createElement("option");
-      opt.value = c.name;
+      opt.value = c.value || c.name;
       opt.textContent = `${c.name} (${c.rarity})`;
       picker.appendChild(opt);
     }

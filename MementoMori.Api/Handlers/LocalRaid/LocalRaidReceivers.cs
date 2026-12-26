@@ -183,7 +183,18 @@ public class LocalRaidJoinRoomReceiver : LocalRaidBaseReceiver
                 case ErrorCode.MagicOnionLocalRaidOpenRoomNoRemainingChallenges:
                 case ErrorCode.MagicOnionLocalRaidJoinFriendRoomNoRemainingChallenges:
                 case ErrorCode.MagicOnionLocalRaidJoinRandomRoomNoRemainingChallenges:
+                case ErrorCode.MagicOnionLocalRaidStartBattleFailed:
+                case ErrorCode.MagicOnionLocalRaidStartBattleExpiredLocalRaidQuest:
+                case ErrorCode.MagicOnionLocalRaidOpenRoomQuestNotHeld:
+                case ErrorCode.MagicOnionLocalRaidExpiredLocalRaidQuest:
+                case ErrorCode.MagicOnionLocalRaidNotOpenQuest:
+                case ErrorCode.MagicOnionLocalRaidNotEnoughBattleData:
+                case ErrorCode.MagicOnionLocalRaidStartBattleNotFoundData:
                     IsNoRemainingChallenges = true;
+                    break;
+                case ErrorCode.MagicOnionLocalRaidStartBattleNotEnoughBattlePower:
+                    IsMaxTimeExceeded = true;
+                    _startSw.Stop();
                     break;
             }
         }
@@ -197,6 +208,8 @@ public class LocalRaidJoinRoomReceiver : LocalRaidBaseReceiver
 public class LocalRaidCreateRoomReceiver : LocalRaidBaseReceiver
 {
     private readonly int _waitSeconds;
+    private readonly object _startBattleLock = new();
+    private CancellationTokenSource? _startBattleCts;
     private string? _lastRoomId;
 
     public LocalRaidCreateRoomReceiver(OrtegaMagicOnionClient ortegaMagicOnionClient, Action<string> log, int waitSeconds, CancellationToken cancellationToken) 
@@ -211,25 +224,84 @@ public class LocalRaidCreateRoomReceiver : LocalRaidBaseReceiver
         StartBattle(response.LocalRaidPartyInfo);
     }
 
-    [MethodImpl(MethodImplOptions.Synchronized)]
+    private void CancelStartBattle()
+    {
+        lock (_startBattleLock)
+        {
+            _startBattleCts?.Cancel();
+            _startBattleCts?.Dispose();
+            _startBattleCts = null;
+        }
+    }
+
     private void StartBattle(LocalRaidPartyInfo partyInfo)
     {
-        _lastRoomId = partyInfo.RoomId;
-        Task.Delay(TimeSpan.FromSeconds(_waitSeconds)).ContinueWith(async _ =>
+        CancellationToken loopToken;
+        lock (_startBattleLock)
         {
-            while (!IsBattleStarted && !CancellationToken.IsCancellationRequested)
-            {
-                if (partyInfo.IsReady) _ortegaMagicOnionClient.SendLocalRaidStartBattle();
+            _lastRoomId = partyInfo.RoomId;
+            _startBattleCts?.Cancel();
+            _startBattleCts?.Dispose();
+            _startBattleCts = null;
 
-                await Task.Delay(TimeSpan.FromSeconds(1));
+            if (IsBattleStarted || IsNoRemainingChallenges || IsMaxTimeExceeded || CancellationToken.IsCancellationRequested || !partyInfo.IsReady)
+            {
+                return;
             }
-        }, CancellationToken);
+
+            _startBattleCts = CancellationTokenSource.CreateLinkedTokenSource(CancellationToken);
+            loopToken = _startBattleCts.Token;
+        }
+
+        _ = RunStartBattleLoopAsync(partyInfo, loopToken);
+    }
+
+    private async Task RunStartBattleLoopAsync(LocalRaidPartyInfo partyInfo, CancellationToken loopToken)
+    {
+        try
+        {
+            await Task.Delay(TimeSpan.FromSeconds(_waitSeconds), loopToken);
+            while (!IsBattleStarted && !IsNoRemainingChallenges && !IsMaxTimeExceeded && !loopToken.IsCancellationRequested)
+            {
+                if (partyInfo.IsReady)
+                {
+                    _ortegaMagicOnionClient.SendLocalRaidStartBattle();
+                }
+
+                await Task.Delay(TimeSpan.FromSeconds(1), loopToken);
+            }
+        }
+        catch (OperationCanceledException)
+        {
+        }
+        catch (Exception e)
+        {
+            _log(e.Message);
+        }
     }
 
     public override void OnUpdateRoom(OnUpdateRoomResponse response)
     {
         _log(Text.T("LocalRaidRoomUpdated"));
         StartBattle(response.LocalRaidPartyInfo);
+    }
+
+    public override void OnStartBattle()
+    {
+        base.OnStartBattle();
+        CancelStartBattle();
+    }
+
+    public override void OnDisbandRoom()
+    {
+        base.OnDisbandRoom();
+        CancelStartBattle();
+    }
+
+    public override void OnLeaveRoom()
+    {
+        base.OnLeaveRoom();
+        CancelStartBattle();
     }
 
     public override void OnError(ErrorCode errorCode)
@@ -243,7 +315,19 @@ public class LocalRaidCreateRoomReceiver : LocalRaidBaseReceiver
             case ErrorCode.MagicOnionLocalRaidOpenRoomNoRemainingChallenges:
             case ErrorCode.MagicOnionLocalRaidJoinFriendRoomNoRemainingChallenges:
             case ErrorCode.MagicOnionLocalRaidJoinRandomRoomNoRemainingChallenges:
+            case ErrorCode.MagicOnionLocalRaidStartBattleFailed:
+            case ErrorCode.MagicOnionLocalRaidNotEnoughBattleData:
+            case ErrorCode.MagicOnionLocalRaidStartBattleNotFoundData:
                 IsNoRemainingChallenges = true;
+                CancelStartBattle();
+                break;
+            case ErrorCode.MagicOnionLocalRaidStartBattleExpiredLocalRaidQuest:
+            case ErrorCode.MagicOnionLocalRaidOpenRoomQuestNotHeld:
+            case ErrorCode.MagicOnionLocalRaidExpiredLocalRaidQuest:
+            case ErrorCode.MagicOnionLocalRaidNotOpenQuest:
+            case ErrorCode.MagicOnionLocalRaidStartBattleNotEnoughBattlePower:
+                IsMaxTimeExceeded = true;
+                CancelStartBattle();
                 break;
         }
     }

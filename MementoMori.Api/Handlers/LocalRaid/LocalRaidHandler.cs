@@ -58,6 +58,11 @@ public partial class LocalRaidHandler : IGameActionHandler, IMagicOnionLocalRaid
 
         // 1. 获取活动信息
         var localRaidInfo = await nm.SendRequest<GetLocalRaidInfoRequest, GetLocalRaidInfoResponse>(new GetLocalRaidInfoRequest());
+        if (nm.UserSyncData?.LocalRaidChallengeCount <= 0)
+        {
+            await _jobLogger.LogAsync(userId, Text.T("LocalRaidNoAttempts"));
+            return;
+        }
         var questId = GetQuestId(localRaidInfo, rewardItems, localRaid.QuestLevel, questStep);
 
         await _jobLogger.LogAsync(userId, Text.T("LocalRaidStarting", questId, createRoom));
@@ -66,19 +71,22 @@ public partial class LocalRaidHandler : IGameActionHandler, IMagicOnionLocalRaid
         var joinWait = TimeSpan.FromMinutes(Math.Max(1, localRaid.JoinWaitMinutes));
         var lowerAfter = TimeSpan.FromMinutes(Math.Max(1, localRaid.LowerQuestAfterMinutes));
         var roomWait = TimeSpan.FromMinutes(Math.Max(1, localRaid.RoomWaitMinutes));
-        var cts = new CancellationTokenSource(TimeSpan.FromMinutes(Math.Max(1, localRaid.MaxTaskMinutes))); // 整个任务的时长上限, 防止卡住
+        using var cts = new CancellationTokenSource(TimeSpan.FromMinutes(Math.Max(1, localRaid.MaxTaskMinutes))); // 整个任务的时长上限, 防止卡住
         var joinSw = Stopwatch.StartNew();
         var logAction = new Action<string>(async msg => await _jobLogger.LogAsync(userId, msg));
 
         // 加入模式等不到房间: 可选先降一级关卡再找 (DropToLowerQuest), 再可选自己开房单刷 (HostWhenNoRoom), 否则放弃.
         // 自己开房连输 MaxSoloLosses 次: 可选降一级关卡继续, 否则停止. 全部受 MaxTaskMinutes 限制.
+        try
+        {
         while (!cts.IsCancellationRequested)
         {
         var soloLosses = 0;
         OrtegaMagicOnionClient? client = null;
+        using var passCts = CancellationTokenSource.CreateLinkedTokenSource(cts.Token);
         try
         {
-            client = await ConnectOnionAsync(nm, logAction, cts.Token);
+            client = await ConnectOnionAsync(nm, logAction, passCts.Token);
             if (client == null) return;
 
             // 这一轮加入等待: 剩余的加入时间, 或者 (可降级时) 先等 LowerQuestAfterMinutes
@@ -89,17 +97,22 @@ public partial class LocalRaidHandler : IGameActionHandler, IMagicOnionLocalRaid
                 : remaining;
 
             LocalRaidBaseReceiver receiver = createRoom 
-                ? new LocalRaidCreateRoomReceiver(client, logAction, localRaid.WaitSeconds, cts.Token)
-                : new LocalRaidJoinRoomReceiver(client, logAction, passWait, cts.Token);
+                ? new LocalRaidCreateRoomReceiver(client, logAction, localRaid.WaitSeconds, passCts.Token)
+                : new LocalRaidJoinRoomReceiver(client, logAction, passWait, passCts.Token);
 
             receiver.QuestId = questId;
             client.SetupLocalRaid(receiver, receiver);
 
             // 3. 进入循环
-            while (!cts.Token.IsCancellationRequested)
+            while (!passCts.Token.IsCancellationRequested)
             {
                 // 获取最新信息
                 localRaidInfo = await nm.SendRequest<GetLocalRaidInfoRequest, GetLocalRaidInfoResponse>(new GetLocalRaidInfoRequest());
+                if (nm.UserSyncData?.LocalRaidChallengeCount <= 0)
+                {
+                    await _jobLogger.LogAsync(userId, Text.T("LocalRaidNoAttempts"));
+                    return;
+                }
                 questId = GetQuestId(localRaidInfo, rewardItems, localRaid.QuestLevel, questStep);
                 receiver.QuestId = questId;
                 receiver.IsBattleStarted = false;
@@ -116,9 +129,9 @@ public partial class LocalRaidHandler : IGameActionHandler, IMagicOnionLocalRaid
                 }
 
                 // 等待战斗开始
-                while (!cts.Token.IsCancellationRequested)
+                while (!passCts.Token.IsCancellationRequested)
                 {
-                    await Task.Delay(2000, cts.Token);
+                    await Task.Delay(2000, passCts.Token);
                     if (receiver.IsNoRemainingChallenges)
                     {
                         await _jobLogger.LogAsync(userId, Text.T("LocalRaidNoAttempts"));
@@ -141,7 +154,7 @@ public partial class LocalRaidHandler : IGameActionHandler, IMagicOnionLocalRaid
                     if (receiver.IsBattleStarted)
                     {
                         if (receiver is LocalRaidJoinRoomReceiver started) started.InRoomSw = null;
-                        await Task.Delay(3000, cts.Token); // 等待服务器同步结果
+                        await Task.Delay(3000, passCts.Token); // 等待服务器同步结果
                         try
                         {
                             var battleResult = await nm.SendRequest<GetLocalRaidBattleResultRequest, GetLocalRaidBattleResultResponse>(new GetLocalRaidBattleResultRequest());
@@ -180,6 +193,7 @@ public partial class LocalRaidHandler : IGameActionHandler, IMagicOnionLocalRaid
         }
         finally
         {
+            passCts.Cancel();
             if (client != null)
             {
                 client.ClearLocalRaidReceiver();
@@ -200,6 +214,11 @@ public partial class LocalRaidHandler : IGameActionHandler, IMagicOnionLocalRaid
         if (!localRaid.HostWhenNoRoom) return;
         await _jobLogger.LogAsync(userId, Text.T("LocalRaidHostingOwnRoom"));
         createRoom = true;
+        }
+        }
+        finally
+        {
+            cts.Cancel();
         }
     }
 
@@ -244,12 +263,18 @@ public partial class LocalRaidHandler : IGameActionHandler, IMagicOnionLocalRaid
         // 启动 KeepAlive
         _ = Task.Run(async () =>
         {
-            while (!ct.IsCancellationRequested)
+            try
             {
-                client.SendKeepAliveAsync();
-                await Task.Delay(5000, ct);
+                while (!ct.IsCancellationRequested)
+                {
+                    client.SendKeepAliveAsync();
+                    await Task.Delay(5000, ct);
+                }
             }
-        });
+            catch (OperationCanceledException)
+            {
+            }
+        }, ct);
 
         return client;
     }

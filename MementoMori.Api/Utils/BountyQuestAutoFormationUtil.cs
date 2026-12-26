@@ -68,7 +68,7 @@ public static class BountyQuestAutoFormationUtil
                 // if team quest, get support members
                 if (bountyQuestData.QuestInfo.BountyQuestType == BountyQuestType.Team)
                 {
-                    var userBountyQuestMemberDtoInfos = GetReadySupportMemberDtoInfos(getListResponse);
+                    var userBountyQuestMemberDtoInfos = GetReadySupportMemberDtoInfos(getListResponse, selectedCharacterGuids);
                     var supportMember = GetSupportMember(userBountyQuestMemberDtoInfos, bountyQuestData);
                     // if no support member found, skip  
                     if (supportMember != null)
@@ -160,10 +160,18 @@ public static class BountyQuestAutoFormationUtil
         return null;
     }
 
-    public static List<UserBountyQuestMemberDtoInfo> GetReadySupportMemberDtoInfos(GetListResponse getListResponse)
+    public static List<UserBountyQuestMemberDtoInfo> GetReadySupportMemberDtoInfos(GetListResponse getListResponse, IEnumerable<string>? excludedGuids = null)
     {
         var ongoingGuids = getListResponse.UserBountyQuestDtoInfos.SelectMany(d => d.StartMembers).Select(d => d.UserCharacterGuid).ToHashSet();
-        var memberDtoInfos = getListResponse.FriendAndGuildMemberUserBountyQuestMemberDtoInfos.Where(d => !ongoingGuids.Contains(d.UserCharacterGuid));
+        if (excludedGuids != null)
+        {
+            foreach (var guid in excludedGuids)
+            {
+                ongoingGuids.Add(guid);
+            }
+        }
+        var memberDtoInfos = getListResponse.FriendAndGuildMemberUserBountyQuestMemberDtoInfos
+            .Where(d => d.DispatchEndTime <= 0 && d.DispatchPlayerId == 0 && !ongoingGuids.Contains(d.UserCharacterGuid));
         return memberDtoInfos.ToList();
     }
 

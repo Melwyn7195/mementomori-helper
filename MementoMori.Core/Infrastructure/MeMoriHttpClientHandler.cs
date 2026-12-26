@@ -81,7 +81,6 @@ public class MeMoriHttpClientHandler : DelegatingHandler
     public SharedRequestThrottle? AuthBaseThrottle { get; set; }
     public SharedRequestThrottle? GameApiThrottle { get; set; }
     public int RequestCount { get; private set; }
-    public int AuthBaseRequestCount { get; private set; }
 
     public event Action<string>? AccessTokenUpdated;
     public event Action<string>? OrtegaUuidUpdated;
@@ -157,8 +156,7 @@ public class MeMoriHttpClientHandler : DelegatingHandler
         var sentNonAuth = false;
         try
         {
-            var isAuthBaseRequest = IsAuthBaseRequest(request.RequestUri);
-            var isAuthBase = AuthBaseThrottle != null && isAuthBaseRequest;
+            var isAuthBase = AuthBaseThrottle != null && IsAuthBaseRequest(request.RequestUri);
             var useSharedGameThrottle = !isAuthBase && GameApiThrottle != null;
             if (!isAuthBase && !useSharedGameThrottle && MinRequestDelayMs > 0 && _lastRequestEndTickMs > 0)
             {
@@ -183,7 +181,6 @@ public class MeMoriHttpClientHandler : DelegatingHandler
                 response = await AuthBaseThrottle!.ExecuteAsync(ct =>
                 {
                     RequestCount++;
-                    AuthBaseRequestCount++;
                     return base.SendAsync(request, ct);
                 }, cancellationToken);
             }
@@ -192,10 +189,6 @@ public class MeMoriHttpClientHandler : DelegatingHandler
                 response = await GameApiThrottle!.ExecuteAsync(ct =>
                 {
                     RequestCount++;
-                    if (isAuthBaseRequest)
-                    {
-                        AuthBaseRequestCount++;
-                    }
                     return base.SendAsync(request, ct);
                 }, cancellationToken);
             }
@@ -203,10 +196,6 @@ public class MeMoriHttpClientHandler : DelegatingHandler
             {
                 sentNonAuth = true;
                 RequestCount++;
-                if (isAuthBaseRequest)
-                {
-                    AuthBaseRequestCount++;
-                }
                 response = await base.SendAsync(request, cancellationToken);
             }
 

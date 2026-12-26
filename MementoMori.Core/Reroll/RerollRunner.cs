@@ -54,8 +54,8 @@ public partial class RerollRunner
         _logger.LogInformation("=== MementoMori Headless Reroller ===");
         _logger.LogInformation("WorldId={WorldId} (TimeServer={TimeServerName}, Countries=[{Countries}]), AppVersion={AppVersion}",
             options.WorldId, timeServer.Name, string.Join(",", timeServer.CountryCodeList ?? Array.Empty<string>()), _versionService.AppVersion);
-        _logger.LogInformation("AuthBaseMinDelayMs={AuthDelayMs}ms (global across workers), GameApiDelayMs={DelayMs}ms (+0..{JitterMs}ms jitter), MaxAttempts={MaxAttempts}, Concurrency={Concurrency}, TestLink={TestLink}, Output={Output}",
-            RerollOptions.AuthBaseMinDelayMs, options.DelayMs, options.JitterMs, options.MaxAttempts == 0 ? "Unlimited" : options.MaxAttempts.ToString(), options.Concurrency, options.TestLink, options.OutputPath ?? "(none)");
+        _logger.LogInformation("AuthBaseMinDelayMs=0ms (unrestricted), GameApiDelayMs={DelayMs}ms (per-worker, +0..{JitterMs}ms jitter), MaxAttempts={MaxAttempts}, Concurrency={Concurrency}, TestLink={TestLink}, Output={Output}",
+            options.DelayMs, options.JitterMs, options.MaxAttempts == 0 ? "Unlimited" : options.MaxAttempts.ToString(), options.Concurrency, options.TestLink, options.OutputPath ?? "(none)");
         _logger.LogInformation("CircuitBreaker: MaxConsecutive403={Max403}, MaxConsecutiveErrors={MaxErrors}",
             options.MaxConsecutive403 == 0 ? "Disabled" : options.MaxConsecutive403.ToString(),
             options.MaxConsecutiveErrors == 0 ? "Disabled" : options.MaxConsecutiveErrors.ToString());
@@ -65,13 +65,10 @@ public partial class RerollRunner
 
         var totalSw = Stopwatch.StartNew();
         using var stopOnHitCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        using var authBaseThrottle = new SharedRequestThrottle(RerollOptions.AuthBaseMinDelayMs, options.JitterMs);
-        using var gameApiThrottle = options.DelayMs > 0
-            ? new SharedRequestThrottle(options.DelayMs, options.JitterMs)
-            : null;
         var circuitBreaker = new RerollCircuitBreaker(options.MaxConsecutive403, options.MaxConsecutiveErrors, stopOnHitCts, _logger);
         var results = new ConcurrentBag<RerollAttemptResult>();
         var nextAttempt = 0;
+        var totalAuthBaseRequests = 0;
 
         var workerCount = options.MaxAttempts > 0
             ? Math.Min(options.Concurrency, options.MaxAttempts)
@@ -79,7 +76,7 @@ public partial class RerollRunner
 
         var workers = Enumerable.Range(0, workerCount).Select(workerIdx => Task.Run(async () =>
         {
-            if (workerIdx > 0)
+            if (workerIdx > 0 && options.DelayMs > 0)
             {
                 try
                 {
@@ -116,13 +113,15 @@ public partial class RerollRunner
                         enTexts);
 
                     var queryRates = attempt == 1;
-                    var result = await session.RunAsync(attempt, authToken, options, targetRule, nearMissRule, queryRates, authBaseThrottle, gameApiThrottle, stopOnHitCts.Token);
+                    var result = await session.RunAsync(attempt, authToken, options, targetRule, nearMissRule, queryRates, null, null, stopOnHitCts.Token);
+                    Interlocked.Add(ref totalAuthBaseRequests, nm.MoriHttpClientHandler.AuthBaseRequestCount);
 
                     if (result.Linked && !string.IsNullOrEmpty(result.LinkPassword))
                     {
                         if (!result.LinkVerified)
                         {
-                            var comebackVerified = await VerifyComebackReadOnlyAsync(result.WorldId, result.UserId, result.LinkPassword, authToken, options.DelayMs, options.JitterMs, authBaseThrottle, gameApiThrottle);
+                            var (comebackVerified, comebackAuthBaseRequests) = await VerifyComebackReadOnlyAsync(result.WorldId, result.UserId, result.LinkPassword, authToken, options.DelayMs, options.JitterMs, null, null);
+                            Interlocked.Add(ref totalAuthBaseRequests, comebackAuthBaseRequests);
                             if (comebackVerified)
                             {
                                 result = new RerollAttemptResult
@@ -197,7 +196,7 @@ public partial class RerollRunner
 
         totalSw.Stop();
         var ordered = results.OrderBy(r => r.AttemptNumber).ToList();
-        PrintSummary(ordered, totalSw.Elapsed, authBaseThrottle.RequestCount, circuitBreaker.TripReason);
+        PrintSummary(ordered, totalSw.Elapsed, totalAuthBaseRequests, circuitBreaker.TripReason);
 
         if (circuitBreaker.IsTripped) return 2;
         if (ordered.Count == 0) return 1;
@@ -214,12 +213,12 @@ public partial class RerollRunner
         return JObject.Parse(json)["_authToken"]?.Value<int>() ?? 0;
     }
 
-    private async Task<bool> VerifyComebackReadOnlyAsync(long worldId, long userId, string password, int authToken, int delayMs, int jitterMs, SharedRequestThrottle authBaseThrottle, SharedRequestThrottle? gameApiThrottle)
+    private async Task<(bool Verified, int AuthBaseRequests)> VerifyComebackReadOnlyAsync(long worldId, long userId, string password, int authToken, int delayMs, int jitterMs, SharedRequestThrottle? authBaseThrottle, SharedRequestThrottle? gameApiThrottle)
     {
+        await using var scope = _serviceProvider.CreateAsyncScope();
+        var nm = scope.ServiceProvider.GetRequiredService<NetworkManager>();
         try
         {
-            await using var scope = _serviceProvider.CreateAsyncScope();
-            var nm = scope.ServiceProvider.GetRequiredService<NetworkManager>();
             nm.ConfigureRequestDelay(delayMs, jitterMs, authBaseThrottle, gameApiThrottle);
 
             var timeServerMb = TimeServerTable.GetById(worldId / 1000);
@@ -251,12 +250,12 @@ public partial class RerollRunner
 
             var verified = !string.IsNullOrEmpty(comebackData.OneTimeToken);
             _logger.LogInformation("Read-only auth/getComebackUserData verification for UserId={UserId}: Verified={Verified}", userId, verified);
-            return verified;
+            return (verified, nm.MoriHttpClientHandler.AuthBaseRequestCount);
         }
         catch (Exception ex)
         {
             _logger.LogWarning(ex, "Read-only auth/getComebackUserData verification failed for UserId={UserId}", userId);
-            return false;
+            return (false, nm.MoriHttpClientHandler.AuthBaseRequestCount);
         }
     }
 

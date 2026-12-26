@@ -20,9 +20,9 @@ public partial class SettingsController : ControllerBase
     /// 获取玩家所有的配置项
     /// </summary>
     [HttpGet("{userId}")]
-    public async Task<IActionResult> GetAllSettings(long userId)
+    public async Task<IActionResult> GetAllSettings(long userId, [FromQuery] long? worldId = null)
     {
-        var settings = await _settingService.GetAllSettingsAsync(userId);
+        var settings = await _settingService.GetAllSettingsAsync(userId, worldId);
         return Ok(settings);
     }
 
@@ -30,7 +30,7 @@ public partial class SettingsController : ControllerBase
     /// 获取玩家特定的配置子项 (例如 AutoJob)
     /// </summary>
     [HttpGet("{userId}/{key}")]
-    public async Task<IActionResult> GetSetting(long userId, string key)
+    public async Task<IActionResult> GetSetting(long userId, string key, [FromQuery] long? worldId = null)
     {
         key = key.ToLowerInvariant();
         _logger.LogInformation("Getting setting {Key} for user {UserId}", key, userId);
@@ -38,19 +38,19 @@ public partial class SettingsController : ControllerBase
         // 统一走 PlayerSettingService 的便捷方法: 新键优先, 同时兼容旧键 (ShopConfig / GachaConfig / PlayerOption)
         object? result = key switch
         {
-            SettingKeys.AutoJob => await _settingService.GetAutoJobSettingsAsync(userId),
-            SettingKeys.Shop => await _settingService.GetShopSettingsAsync(userId),
-            SettingKeys.DungeonBattle => await _settingService.GetDungeonBattleSettingsAsync(userId),
-            SettingKeys.Items => await _settingService.GetItemSettingsAsync(userId),
-            SettingKeys.LocalRaid => await _settingService.GetLocalRaidSettingsAsync(userId),
-            SettingKeys.BountyQuestAuto => await _settingService.GetBountyQuestAutoSettingsAsync(userId),
-            SettingKeys.FriendManage => await _settingService.GetFriendManageSettingsAsync(userId),
-            SettingKeys.GuildTower => await _settingService.GetGuildTowerSettingsAsync(userId),
-            SettingKeys.Gacha => await _settingService.GetGachaSettingsAsync(userId),
-            SettingKeys.BattleLeague => await _settingService.GetBattleLeagueSettingsAsync(userId),
-            SettingKeys.LegendLeague => await _settingService.GetLegendLeagueSettingsAsync(userId),
-            SettingKeys.BountyQuest => await _settingService.GetBountyQuestSettingsAsync(userId),
-            _ => await _settingService.GetSettingAsync<object>(userId, key)
+            SettingKeys.AutoJob => await _settingService.GetAutoJobSettingsAsync(userId, worldId),
+            SettingKeys.Shop => await _settingService.GetShopSettingsAsync(userId, worldId),
+            SettingKeys.DungeonBattle => await _settingService.GetDungeonBattleSettingsAsync(userId, worldId),
+            SettingKeys.Items => await _settingService.GetItemSettingsAsync(userId, worldId),
+            SettingKeys.LocalRaid => await _settingService.GetLocalRaidSettingsAsync(userId, worldId),
+            SettingKeys.BountyQuestAuto => await _settingService.GetBountyQuestAutoSettingsAsync(userId, worldId),
+            SettingKeys.FriendManage => await _settingService.GetFriendManageSettingsAsync(userId, worldId),
+            SettingKeys.GuildTower => await _settingService.GetGuildTowerSettingsAsync(userId, worldId),
+            SettingKeys.Gacha => await _settingService.GetGachaSettingsAsync(userId, worldId),
+            SettingKeys.BattleLeague => await _settingService.GetBattleLeagueSettingsAsync(userId, worldId),
+            SettingKeys.LegendLeague => await _settingService.GetLegendLeagueSettingsAsync(userId, worldId),
+            SettingKeys.BountyQuest => await _settingService.GetBountyQuestSettingsAsync(userId, worldId),
+            _ => await _settingService.GetSettingAsync<object>(userId, key, worldId)
         };
 
         _logger.LogInformation("Returning setting {Key} for user {UserId}: {@Result}", key, userId, result);
@@ -61,7 +61,7 @@ public partial class SettingsController : ControllerBase
     /// 保存玩家特定的配置子项
     /// </summary>
     [HttpPost("{userId}/{key}")]
-    public async Task<IActionResult> SaveSetting(long userId, string key, [FromBody] JsonElement value)
+    public async Task<IActionResult> SaveSetting(long userId, string key, [FromBody] JsonElement value, [FromQuery] long? worldId = null)
     {
         try
         {
@@ -96,7 +96,7 @@ public partial class SettingsController : ControllerBase
             }
             
             // 保存到数据库 (统一使用小写键名)
-            await _settingService.SaveSettingAsync(userId, key, typedValue);
+            await _settingService.SaveSettingAsync(userId, key, typedValue, worldId);
             
             // 如果更新的是 autojob 配置，需要刷新任务调度器
             if (key.Equals(SettingKeys.AutoJob, StringComparison.OrdinalIgnoreCase))

@@ -14,6 +14,12 @@ public class PlayerSettingEntity
     public long UserId { get; set; }
 
     /// <summary>
+    /// 世界ID (0 表示旧版全局/默认配置)
+    /// </summary>
+    [Column(IsPrimary = true)]
+    public long WorldId { get; set; } = 0;
+
+    /// <summary>
     /// 配置子项键名 (例如 'AutoJob', 'Shop')
     /// </summary>
     [Column(IsPrimary = true)]

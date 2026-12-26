@@ -265,6 +265,21 @@ public partial class AccountManager
     }
 
     /// <summary>
+    /// 获取活跃账户上下文中的当前世界ID（若上下文尚未创建或未完成则返回 null）
+    /// </summary>
+    public long? GetCurrentWorldId(long userId)
+    {
+        if (_activeAccounts.TryGetValue(userId, out var lazyContext)
+            && lazyContext.IsValueCreated
+            && lazyContext.Value.IsCompletedSuccessfully)
+        {
+            return lazyContext.Value.Result.AccountInfo.CurrentWorldId;
+        }
+
+        return null;
+    }
+
+    /// <summary>
     /// 更新账号登录状态（仅内存更新持久化部分字段）
     /// </summary>
     public void UpdateLoginStatus(long userId, bool isLoggedIn, long? worldId = null)

@@ -19,6 +19,7 @@ export const rpcClient = {
         request: unknown
     ): Promise<TResponse> {
         const [category, action] = uri.split('/');
+        const normalizedUri = `${category.trim()}/${action.trim()}`.toLowerCase();
 
         // 保持目前的 API 代理格式: /api/ortega/{category}/{action}
         // 如果后端改为真正的单一入口 JSON-RPC，只需在此处修改 URL 和 Body 结构
@@ -32,7 +33,11 @@ export const rpcClient = {
         if (userSyncData) {
             const currentAccountId = useAccountStore.getState().currentAccountId;
             if (currentAccountId) {
-                useAccountStore.getState().mergeUserSyncData(currentAccountId, userSyncData);
+                if (normalizedUri === 'user/getuserdata') {
+                    useAccountStore.getState().setUserSyncData(currentAccountId, userSyncData);
+                } else {
+                    useAccountStore.getState().mergeUserSyncData(currentAccountId, userSyncData);
+                }
             }
         }
 

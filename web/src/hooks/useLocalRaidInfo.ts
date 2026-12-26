@@ -24,6 +24,10 @@ export function useLocalRaidInfo() {
     const [eventQuestIds, setEventQuestIds] = useState<number[]>([]);
     const [clearCountDict, setClearCountDict] = useState<Record<number, number>>({});
     const [challengeCount, setChallengeCount] = useState(0);
+    const currentAccountId = useAccountStore((state) => state.currentAccountId);
+    const currentWorldId = useAccountStore(
+        (state) => state.accounts.find((a) => a.userId === state.currentAccountId)?.currentWorldId ?? null
+    );
     const getCurrentUserSyncData = useAccountStore((state) => state.getCurrentUserSyncData);
     const currentUserSyncData = getCurrentUserSyncData();
     const playerId = currentUserSyncData?.userStatusDtoInfo?.playerId ?? 0;
@@ -36,6 +40,16 @@ export function useLocalRaidInfo() {
 
     // 获取 API 数据
     const fetchData = useCallback(async () => {
+        if (!currentAccountId) {
+            setQuestInfos([]);
+            setEnemyInfos([]);
+            setOpenQuestIds([]);
+            setEventQuestIds([]);
+            setClearCountDict({});
+            setChallengeCount(0);
+            setLoading(false);
+            return;
+        }
         try {
             setLoading(true);
             const response = await ortegaApi.localRaid.getLocalRaidInfo({});
@@ -50,9 +64,15 @@ export function useLocalRaidInfo() {
         } finally {
             setLoading(false);
         }
-    }, []);
+    }, [currentAccountId, currentWorldId]);
 
     useEffect(() => {
+        setQuestInfos([]);
+        setEnemyInfos([]);
+        setOpenQuestIds([]);
+        setEventQuestIds([]);
+        setClearCountDict({});
+        setChallengeCount(0);
         fetchData();
     }, [fetchData]);
 
@@ -182,8 +202,17 @@ export function useLocalRaidInfo() {
 export function useLocalRaidBattleLogs() {
     const [logs, setLogs] = useState<LocalRaidBattleLogInfo[]>([]);
     const [loading, setLoading] = useState(true);
+    const currentAccountId = useAccountStore((state) => state.currentAccountId);
+    const currentWorldId = useAccountStore(
+        (state) => state.accounts.find((a) => a.userId === state.currentAccountId)?.currentWorldId ?? null
+    );
 
     const fetchLogs = useCallback(async () => {
+        if (!currentAccountId) {
+            setLogs([]);
+            setLoading(false);
+            return;
+        }
         try {
             setLoading(true);
             const response = await ortegaApi.localRaid.getLocalRaidBattleLogs({});
@@ -193,9 +222,10 @@ export function useLocalRaidBattleLogs() {
         } finally {
             setLoading(false);
         }
-    }, []);
+    }, [currentAccountId, currentWorldId]);
 
     useEffect(() => {
+        setLogs([]);
         fetchLogs();
     }, [fetchLogs]);
 

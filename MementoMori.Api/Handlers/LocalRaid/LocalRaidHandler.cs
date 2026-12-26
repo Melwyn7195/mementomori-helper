@@ -58,7 +58,10 @@ public partial class LocalRaidHandler : IGameActionHandler, IMagicOnionLocalRaid
 
         // 1. 获取活动信息
         var localRaidInfo = await nm.SendRequest<GetLocalRaidInfoRequest, GetLocalRaidInfoResponse>(new GetLocalRaidInfoRequest());
-        if (nm.UserSyncData?.LocalRaidChallengeCount <= 0)
+        var remainingChallenges = localRaidInfo.UserSyncData?.LocalRaidChallengeCount ?? nm.UserSyncData?.LocalRaidChallengeCount;
+        _logger.LogInformation("LocalRaid check for user {UserId} on world {WorldId}: remainingChallenges={RemainingChallenges}",
+            userId, context.AccountInfo.CurrentWorldId, remainingChallenges);
+        if (remainingChallenges <= 0)
         {
             await _jobLogger.LogAsync(userId, Text.T("LocalRaidNoAttempts"));
             return;
@@ -108,7 +111,10 @@ public partial class LocalRaidHandler : IGameActionHandler, IMagicOnionLocalRaid
             {
                 // 获取最新信息
                 localRaidInfo = await nm.SendRequest<GetLocalRaidInfoRequest, GetLocalRaidInfoResponse>(new GetLocalRaidInfoRequest());
-                if (nm.UserSyncData?.LocalRaidChallengeCount <= 0)
+                remainingChallenges = localRaidInfo.UserSyncData?.LocalRaidChallengeCount ?? nm.UserSyncData?.LocalRaidChallengeCount;
+                _logger.LogInformation("LocalRaid loop check for user {UserId} on world {WorldId}: remainingChallenges={RemainingChallenges}",
+                    userId, context.AccountInfo.CurrentWorldId, remainingChallenges);
+                if (remainingChallenges <= 0)
                 {
                     await _jobLogger.LogAsync(userId, Text.T("LocalRaidNoAttempts"));
                     return;

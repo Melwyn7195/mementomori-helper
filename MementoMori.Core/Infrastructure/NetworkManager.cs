@@ -59,6 +59,7 @@ public partial class NetworkManager : IDisposable
     // State
     public long UserId { get; set; }
     public long PlayerId { get; set; }
+    public long CurrentWorldId { get; private set; }
     public CultureInfo CultureInfo { get; private set; } = new("zh-CN");
     public LanguageType LanguageType => ParseLanguageType(CultureInfo);
 
@@ -177,6 +178,9 @@ public partial class NetworkManager : IDisposable
             throw new InvalidOperationException($"World {worldId} not found");
         }
 
+        // 切换世界时重置同步数据，避免上一个世界的残留状态污染新世界
+        UserSyncData = new UserSyncData();
+
         // 设置当前世界对应的 TimeServer（worldId 前缀）
         var timeServerId = playerDataInfo.WorldId / 1000;
         TimeServerMb = TimeServerTable.GetById(timeServerId);
@@ -195,6 +199,7 @@ public partial class NetworkManager : IDisposable
             loginPlayerRequest);
 
         PlayerId = playerDataInfo.PlayerId;
+        CurrentWorldId = worldId;
         _authTokenOfMagicOnion = loginPlayerResponse.AuthTokenOfMagicOnion;
 
         _logger.LogInformation("Logged in to world {WorldId}, PlayerId: {PlayerId}", worldId, PlayerId);

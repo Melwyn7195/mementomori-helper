@@ -349,14 +349,28 @@ public partial class PlayerSettingService
     /// </summary>
     public async Task<BountyQuestOption> GetBountyQuestSettingsAsync(long userId, long? worldId = null)
     {
+        var effectiveWorldId = await ResolveWorldIdAsync(userId, worldId);
+        var hasWorldSpecific = effectiveWorldId > 0 && await _fsql.Select<PlayerSettingEntity>()
+            .Where(s => s.UserId == userId && s.WorldId == effectiveWorldId && s.SettingKey == SettingKeys.BountyQuest)
+            .AnyAsync();
+
         var own = await GetSettingWithFallbackAsync<BountyQuestOption>(userId, worldId, SettingKeys.BountyQuest);
         if (own != null)
         {
+            if (effectiveWorldId > 0 && !hasWorldSpecific)
+            {
+                own.TodayRefreshCount?.Clear();
+            }
             return own;
         }
 
         var legacy = await GetLegacyPlayerOptionAsync(userId, worldId);
-        return legacy?.BountyQuest ?? new BountyQuestOption();
+        var result = legacy?.BountyQuest ?? new BountyQuestOption();
+        if (effectiveWorldId > 0 && !hasWorldSpecific)
+        {
+            result.TodayRefreshCount?.Clear();
+        }
+        return result;
     }
 
     /// <summary>

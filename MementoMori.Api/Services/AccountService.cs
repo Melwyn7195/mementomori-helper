@@ -16,6 +16,7 @@ public partial class AccountService
     private readonly JobManagerService _jobManager;
     private readonly PlayerSettingService _settingService;
     private readonly Autopilot.GrowthTracker _growthTracker;
+    private readonly LocalRaidSessionManager _localRaidSessionManager;
 
     public List<AccountDto> GetAllAccounts()
     {
@@ -101,6 +102,7 @@ public partial class AccountService
     /// <summary>换到另一个世界的角色并重新登录 (之后自动登录也会留在这个世界)</summary>
     public async Task<SimpleLoginResponse> SwitchWorldAsync(long userId, long worldId)
     {
+        await _localRaidSessionManager.RemoveSessionAsync(userId);
         var context = await _accountManager.GetOrCreateAsync(userId);
         _accountManager.UpdateLoginStatus(userId, false);
         context.AccountInfo.CurrentWorldId = worldId; // LoginAsync 会优先选它, 登录成功后写进数据库

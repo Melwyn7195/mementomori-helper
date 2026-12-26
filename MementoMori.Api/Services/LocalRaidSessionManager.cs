@@ -16,6 +16,8 @@ namespace MementoMori.Api.Services;
 public class LocalRaidSession : IDisposable
 {
     public long UserId { get; }
+    public long PlayerId { get; }
+    public long WorldId { get; }
     public OrtegaMagicOnionClient? Client { get; private set; }
     public LocalRaidWebReceiver? Receiver { get; private set; }
     public LocalRaidPartyInfo? CurrentRoom { get; set; }
@@ -24,9 +26,11 @@ public class LocalRaidSession : IDisposable
     private readonly CancellationTokenSource _cts = new();
     private readonly ILogger<LocalRaidSession> _logger;
 
-    public LocalRaidSession(long userId, ILogger<LocalRaidSession> logger)
+    public LocalRaidSession(long userId, long playerId, long worldId, ILogger<LocalRaidSession> logger)
     {
         UserId = userId;
+        PlayerId = playerId;
+        WorldId = worldId;
         _logger = logger;
     }
 
@@ -193,22 +197,25 @@ public partial class LocalRaidSessionManager
     /// </summary>
     public async Task<LocalRaidSession> GetOrCreateSessionAsync(long userId)
     {
+        // 获取账户上下文
+        var context = await _accountManager.GetOrCreateAsync(userId);
+        var nm = context.NetworkManager;
+
         if (_sessions.TryGetValue(userId, out var existingSession))
         {
-            if (existingSession.IsConnected)
+            if (existingSession.IsConnected
+                && existingSession.PlayerId == nm.PlayerId
+                && existingSession.WorldId == nm.CurrentWorldId)
             {
                 return existingSession;
             }
-            // 会话已断开，移除并重新创建
+            // 会话已断开或已切换世界/角色，移除并重新创建
             _sessions.TryRemove(userId, out _);
             existingSession.Dispose();
         }
 
-        _logger.LogInformation("Creating new LocalRaid session for user {UserId}", userId);
-
-        // 获取账户上下文
-        var context = await _accountManager.GetOrCreateAsync(userId);
-        var nm = context.NetworkManager;
+        _logger.LogInformation("Creating new LocalRaid session for user {UserId} (PlayerId: {PlayerId}, WorldId: {WorldId})",
+            userId, nm.PlayerId, nm.CurrentWorldId);
 
         // 获取 gRPC Channel 和认证令牌
         var grpcChannel = nm.GrpcChannel;
@@ -220,7 +227,7 @@ public partial class LocalRaidSessionManager
         }
 
         // 创建会话
-        var session = new LocalRaidSession(userId, _loggerFactory.CreateLogger<LocalRaidSession>());
+        var session = new LocalRaidSession(userId, nm.PlayerId, nm.CurrentWorldId, _loggerFactory.CreateLogger<LocalRaidSession>());
 
         // 创建接收器
         var receiver = new LocalRaidWebReceiver(

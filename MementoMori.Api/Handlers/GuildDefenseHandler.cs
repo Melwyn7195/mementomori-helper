@@ -79,7 +79,13 @@ public partial class GuildDefenseHandler : IGameActionHandler
                 return;
             }
 
-            var receiver = new GvgReceiver(msg => _logger.LogDebug("GVG [{Mode}] user {UserId}: {Message}", battleType, userId, msg));
+            var receiver = new GvgReceiver(errorCode =>
+            {
+                var errorMsg = Masters.TextResourceTable.GetErrorCodeMessage(errorCode);
+                _logger.LogWarning("GVG [{Mode}] user {UserId} MagicOnion OnError ({ErrorCode}): {Message}",
+                    battleType, userId, errorCode, errorMsg);
+                _ = _jobLogger.LogAsync(userId, $"[{modeLabel}] OnError ({errorCode}): {errorMsg}", "Warning");
+            });
             var client = new OrtegaMagicOnionClient(nm.GrpcChannel, nm.PlayerId, nm.AuthTokenOfMagicOnion, null!);
             client.SetupGvg(receiver, receiver, battleType);
 
@@ -124,13 +130,37 @@ public partial class GuildDefenseHandler : IGameActionHandler
                 }
 
                 var castleInfos = receiver.CastleInfos
-                    .Where(d => d.GvgCastleState is GvgCastleState.None or GvgCastleState.InBattle && d.GuildId == guildId)
+                    .Where(d => d.GvgCastleState is GvgCastleState.None or GvgCastleState.InBattle or GvgCastleState.CounterSuccess
+                        && d.GuildId == guildId)
                     .OrderByDescending(d => GetCastleType(battleType, d.CastleId))
                     .ToList();
 
+                var fallenAttackingCastles = receiver.CastleInfos
+                    .Where(d => d.GvgCastleState == GvgCastleState.Fallen && d.AttackerGuildId == guildId)
+                    .ToList();
+                if (fallenAttackingCastles.Count > 0)
+                {
+                    var fallenSummary = string.Join("; ", fallenAttackingCastles.Select(d =>
+                        $"{d.CastleId}({GetCastleName(battleType, d.CastleId)}, GuildId={d.GuildId}, AttackerGuildId={d.AttackerGuildId})"));
+                    _logger.LogInformation(
+                        "GVG [{Mode}] user {UserId} has {Count} Fallen castles with AttackerGuildId={GuildId}: [{Castles}]",
+                        battleType, userId, fallenAttackingCastles.Count, guildId, fallenSummary);
+                }
+
                 if (castleInfos.Count == 0)
                 {
-                    await _jobLogger.LogAsync(userId, $"[{modeLabel}] {Text.T("No deployable castles available")}");
+                    var relatedCastles = receiver.CastleInfos
+                        .Where(d => d.GuildId == guildId || d.AttackerGuildId == guildId)
+                        .Select(d =>
+                            $"{d.CastleId}({GetCastleName(battleType, d.CastleId)}, State={d.GvgCastleState}, GuildId={d.GuildId}, AttackerGuildId={d.AttackerGuildId})")
+                        .ToList();
+                    var summary = relatedCastles.Count > 0 ? string.Join("; ", relatedCastles) : "none";
+
+                    _logger.LogInformation(
+                        "GVG [{Mode}] user {UserId} no deployable castles: matchingNumber={MatchingNumber}, totalCastles={TotalCastles}, guildId={GuildId}, relatedCastles=[{RelatedCastles}]",
+                        battleType, userId, matchingNumber, receiver.CastleInfos.Count, guildId, summary);
+                    await _jobLogger.LogAsync(userId,
+                        $"[{modeLabel}] {Text.T("No deployable castles available")} (matching={matchingNumber}, total={receiver.CastleInfos.Count}, related=[{summary}])");
                     return;
                 }
 
@@ -235,11 +265,11 @@ public partial class GuildDefenseHandler : IGameActionHandler
 
     private sealed class GvgReceiver : IMagicOnionGvgReceiver, IMagicOnionErrorReceiver
     {
-        private readonly Action<string> _log;
+        private readonly Action<ErrorCode> _onError;
 
-        public GvgReceiver(Action<string> log)
+        public GvgReceiver(Action<ErrorCode> onError)
         {
-            _log = log;
+            _onError = onError;
         }
 
         public List<CastleInfo> CastleInfos { get; private set; } = new();
@@ -249,7 +279,7 @@ public partial class GuildDefenseHandler : IGameActionHandler
 
         public void OnError(ErrorCode errorCode)
         {
-            _log($"OnError: {Masters.TextResourceTable.GetErrorCodeMessage(errorCode)}");
+            _onError(errorCode);
         }
 
         public void OnAuthenticateSuccess()

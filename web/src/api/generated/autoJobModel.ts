@@ -14,6 +14,7 @@ export class AutoJobModel {
     autoOpenGuildRaid: boolean;
     autoLocalRaid: boolean;
     autoDeployGuildDefense: boolean;
+    guildDefensePartySize?: number;
     autoChangeGachaRelic: boolean;
     autoDrawGachaRelic: boolean;
     autoBuyShopItem: boolean;

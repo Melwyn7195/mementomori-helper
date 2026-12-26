@@ -5,6 +5,7 @@ import { Label } from '@/components/ui/label';
 import { Button } from '@/components/ui/button';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Separator } from '@/components/ui/separator';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { RefreshCw, HelpCircle, Play, Loader2 } from 'lucide-react';
 import { CronPicker } from './CronPicker';
 import { AutoJobModel } from '@/api/generated/autoJobModel';
@@ -222,6 +223,28 @@ export function AutomationSection({ config, onChange, onResetCron }: AutomationS
                                             <RefreshCw className="h-4 w-4" />
                                         </Button>
                                     </div>
+                                    {switchKey === 'autoDeployGuildDefense' && (
+                                        <div className="flex items-center justify-between gap-2 pt-1">
+                                            <Label htmlFor="guildDefensePartySize" className="text-xs text-muted-foreground">
+                                                {t('AUTO_GUILD_DEFENSE_PARTY_SIZE')}
+                                            </Label>
+                                            <Select
+                                                value={String(config.guildDefensePartySize ?? 0)}
+                                                onValueChange={(val) => onChange({ ...config, guildDefensePartySize: Number(val) })}
+                                            >
+                                                <SelectTrigger id="guildDefensePartySize" className="h-8 w-52">
+                                                    <SelectValue />
+                                                </SelectTrigger>
+                                                <SelectContent>
+                                                    <SelectItem value="0">{t('AUTO_GUILD_DEFENSE_PARTY_SIZE_FREE')}</SelectItem>
+                                                    <SelectItem value="2">{t('AUTO_GUILD_DEFENSE_PARTY_SIZE_N', ['2'])}</SelectItem>
+                                                    <SelectItem value="3">{t('AUTO_GUILD_DEFENSE_PARTY_SIZE_N', ['3'])}</SelectItem>
+                                                    <SelectItem value="4">{t('AUTO_GUILD_DEFENSE_PARTY_SIZE_N', ['4'])}</SelectItem>
+                                                    <SelectItem value="5">{t('AUTO_GUILD_DEFENSE_PARTY_SIZE_N', ['5'])}</SelectItem>
+                                                </SelectContent>
+                                            </Select>
+                                        </div>
+                                    )}
                                 </div>
                             ))}
                         </div>

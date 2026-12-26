@@ -22,6 +22,7 @@ public partial class GuildDefenseHandler : IGameActionHandler
 
     private readonly ILogger<GuildDefenseHandler> _logger;
     private readonly JobLogger _jobLogger;
+    private readonly PlayerSettingService _settingService;
 
     public string ActionName => Text.T("Deploy defense");
 
@@ -40,15 +41,19 @@ public partial class GuildDefenseHandler : IGameActionHandler
         var guildBaseInfo = await nm.SendRequest<GetGuildBaseInfoRequest, GetGuildBaseInfoResponse>(
             new GetGuildBaseInfoRequest { BelongGuildId = guildIdResp.GuildId });
 
-        await DeployModeAsync(context, guildIdResp.GuildId, guildBaseInfo, BattleType.GuildBattle);
-        await DeployModeAsync(context, guildIdResp.GuildId, guildBaseInfo, BattleType.GrandBattle);
+        var autoJob = await _settingService.GetAutoJobSettingsAsync(userId);
+        var partySize = autoJob?.GuildDefensePartySize ?? 0;
+
+        await DeployModeAsync(context, guildIdResp.GuildId, guildBaseInfo, BattleType.GuildBattle, partySize);
+        await DeployModeAsync(context, guildIdResp.GuildId, guildBaseInfo, BattleType.GrandBattle, partySize);
     }
 
     private async Task DeployModeAsync(
         AccountContext context,
         long guildId,
         GetGuildBaseInfoResponse guildBaseInfo,
-        BattleType battleType)
+        BattleType battleType,
+        int partySize)
     {
         var userId = context.AccountInfo.UserId;
         var nm = context.NetworkManager;
@@ -143,7 +148,9 @@ public partial class GuildDefenseHandler : IGameActionHandler
                             return;
                         }
 
-                        var characterCount = queue.TryDequeue(out var count) ? count : 1;
+                        var characterCount = partySize is >= 2 and <= 5
+                            ? partySize
+                            : (queue.TryDequeue(out var count) ? count : 1);
                         var characterInfos = receiver.OnUpdateDeployCharacterResponse?.PartyCharacterInfos?
                             .Where(d => !d.IsDeployed)
                             .OrderByDescending(d => d.UserGvgCharacterInfo.BattlePower)

@@ -34,6 +34,7 @@ public class GameConfig
         public bool AutoOpenGuildRaid { get; set; }
         public bool AutoLocalRaid { get; set; }
         public bool AutoDeployGuildDefense { get; set; }
+        public int GuildDefensePartySize { get; set; } = 0;
         public bool AutoChangeGachaRelic { get; set; }
         public bool AutoDrawGachaRelic { get; set; }
         public bool AutoBuyShopItem { get; set; }

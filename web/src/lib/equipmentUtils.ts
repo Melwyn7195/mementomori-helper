@@ -1,7 +1,9 @@
-import type { UserEquipmentDtoInfo, EquipmentMB } from '@/api/generated';
+import type { UserEquipmentDtoInfo, EquipmentMB, SphereMB } from '@/api/generated';
 import { EquipmentSlotType } from '@/api/generated/equipmentSlotType';
 import { EquipmentRarityFlags } from '@/api/generated/equipmentRarityFlags';
 import { BattleParameterType } from '@/api/generated/battleParameterType';
+import { BaseParameterType } from '@/api/generated/baseParameterType';
+import { ChangeParameterType } from '@/api/generated/changeParameterType';
 
 /**
  * 组合后的 UI 装备类型
@@ -15,6 +17,7 @@ export interface UIEquipment extends UserEquipmentDtoInfo {
     setName?: string;
     equippedByName?: string;
     power: number;
+    sphereIds?: number[]; // 每个插槽的符石 ID (长度 4)
     sphereCategoryIds?: (number | undefined)[]; // 每个插槽的符石 categoryId
 }
 
@@ -210,6 +213,105 @@ export function getRuneSlotUsage(equipment: UserEquipmentDtoInfo): { used: numbe
     const total = equipment.sphereUnlockedCount || 0;
     const percentage = total > 0 ? Math.floor((used / total) * 100) : 0;
     return { used, total, percentage };
+}
+
+/**
+ * 判断装备部位是否为攻击型符石槽位 (Weapon, Sub, Gauntlet)
+ */
+export function isAttackRuneSlot(slotType: EquipmentSlotType): boolean {
+    return (
+        slotType === EquipmentSlotType.Weapon ||
+        slotType === EquipmentSlotType.Sub ||
+        slotType === EquipmentSlotType.Gauntlet
+    );
+}
+
+/**
+ * 判断装备是否支持符石管理 (已解锁至少1个槽位，或配置了首个槽位开启金币)
+ */
+export function canManageRunes(equipment: UserEquipmentDtoInfo, master?: EquipmentMB): boolean {
+    return (equipment.sphereUnlockedCount || 0) > 0 || (master?.goldRequiredToOpeningFirstSphereSlot ?? 0) > 0;
+}
+
+const DIAMOND_UNLOCK_COSTS: Record<number, number> = {
+    1: 20,
+    2: 50,
+    3: 100,
+};
+
+/**
+ * 获取解锁下一个符石槽位所需的货币与数量
+ */
+export function getSphereSlotUnlockCost(
+    unlockedCount: number,
+    master?: EquipmentMB
+): { currency: 'gold' | 'diamond'; amount: number } | null {
+    const firstSlotGold = master?.goldRequiredToOpeningFirstSphereSlot ?? 0;
+    if (unlockedCount >= 4 || firstSlotGold <= 0) {
+        return null;
+    }
+    if (unlockedCount === 0) {
+        return { currency: 'gold', amount: firstSlotGold };
+    }
+    const diamondCost = DIAMOND_UNLOCK_COSTS[unlockedCount];
+    return diamondCost !== undefined ? { currency: 'diamond', amount: diamondCost } : null;
+}
+
+function isPercentBattleParameter(type: BattleParameterType): boolean {
+    return (
+        (type >= BattleParameterType.CriticalDamageEnhance && type <= BattleParameterType.MagicCriticalDamageRelax) ||
+        (type >= BattleParameterType.DamageReflect && type <= BattleParameterType.HpDrain)
+    );
+}
+
+function formatChangeParameterValue(
+    changeParameterType: ChangeParameterType,
+    value: number,
+    isPercentType: boolean
+): string {
+    if (changeParameterType === ChangeParameterType.CharacterLevelConstantMultiplicationAddition) {
+        return `Lv × ${value.toLocaleString()}`;
+    }
+    if (changeParameterType === ChangeParameterType.AdditionPercent || isPercentType) {
+        return `+${value / 100}%`;
+    }
+    return `+${value.toLocaleString()}`;
+}
+
+/**
+ * 格式化符石属性加成文本
+ */
+export function formatSphereStat(
+    sphere: SphereMB | undefined,
+    t: (key: string, params?: unknown[]) => string
+): string {
+    if (!sphere) return '';
+
+    const battleInfo = sphere.battleParameterChangeInfo;
+    if (battleInfo && battleInfo.battleParameterType > 0 && battleInfo.value !== 0) {
+        const label = t(formatStatName(battleInfo.battleParameterType));
+        const valText = formatChangeParameterValue(
+            battleInfo.changeParameterType,
+            battleInfo.value,
+            isPercentBattleParameter(battleInfo.battleParameterType)
+        );
+        return `${label} ${valText}`;
+    }
+
+    const baseInfo = sphere.baseParameterChangeInfo;
+    if (baseInfo && baseInfo.baseParameterType > 0 && baseInfo.value !== 0) {
+        const baseNameKeys: Partial<Record<BaseParameterType, string>> = {
+            [BaseParameterType.Muscle]: '[BaseParameterTypeMuscle]',
+            [BaseParameterType.Energy]: '[BaseParameterTypeEnergy]',
+            [BaseParameterType.Intelligence]: '[BaseParameterTypeIntelligence]',
+            [BaseParameterType.Health]: '[BaseParameterTypeHealth]',
+        };
+        const label = t(baseNameKeys[baseInfo.baseParameterType] || `[BaseParameterType${BaseParameterType[baseInfo.baseParameterType]}]`);
+        const valText = formatChangeParameterValue(baseInfo.changeParameterType, baseInfo.value, false);
+        return `${label} ${valText}`;
+    }
+
+    return sphere.descriptionKey ? t(sphere.descriptionKey) : '';
 }
 
 /**

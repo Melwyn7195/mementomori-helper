@@ -1,13 +1,13 @@
 import { useState, useMemo, useEffect } from 'react';
 import { EquipmentCard } from '@/components/equipment/EquipmentCard';
 import { EquipmentFilters } from '@/components/equipment/EquipmentFilters';
+import { RuneEditDialog } from '@/components/equipment/RuneEditDialog';
 import { 
     UIEquipment, 
     sortEquipment, 
     calculateEquipmentPower 
 } from '@/lib/equipmentUtils';
-import { Book, Loader2 } from 'lucide-react';
-import { Alert, AlertDescription } from '@/components/ui/alert';
+import { Loader2 } from 'lucide-react';
 import { useAccountStore } from '@/store/accountStore';
 import { ortegaApi } from '@/api/ortega-client';
 import { useMasterStore } from '@/store/masterStore';
@@ -15,7 +15,6 @@ import { useTranslation } from '@/hooks/useTranslation';
 import { 
     EquipmentMB, 
     EquipmentSetMB, 
-    UserEquipmentDtoInfo,
     EquipmentSlotType,
     EquipmentRarityFlags,
     CharacterMB,
@@ -23,17 +22,20 @@ import {
 } from '@/api/generated';
 
 export function EquipmentPage() {
-    const { currentAccountId } = useAccountStore();
+    const currentAccountId = useAccountStore((state) => state.currentAccountId);
+    const currentUserSyncData = useAccountStore((state) =>
+        state.currentAccountId ? state.userSyncDataByAccountId[state.currentAccountId] ?? null : null
+    );
     const { t } = useTranslation();
     const getTable = useMasterStore(state => state.getTable);
 
     // 状态
     const [loading, setLoading] = useState(false);
-    const [userEquipments, setUserEquipments] = useState<UserEquipmentDtoInfo[]>([]);
     const [equipmentMasterMap, setEquipmentMasterMap] = useState<Record<number, EquipmentMB>>({});
     const [setMasterMap, setSetMasterMap] = useState<Record<number, EquipmentSetMB>>({});
-    const [characterNameMap, setCharacterNameMap] = useState<Record<string, string>>({});
+    const [characterMasterMap, setCharacterMasterMap] = useState<Record<number, CharacterMB>>({});
     const [sphereMasterMap, setSphereMasterMap] = useState<Record<number, SphereMB>>({});
+    const [editingEquipmentGuid, setEditingEquipmentGuid] = useState<string | null>(null);
 
     // 筛选状态
     const [searchQuery, setSearchQuery] = useState('');
@@ -50,27 +52,14 @@ export function EquipmentPage() {
         const fetchData = async () => {
             setLoading(true);
             try {
-                // 1. 获取用户装备和角色信息
-                const userData = await ortegaApi.user.getUserData({});
-                const equipments = userData.userSyncData?.userEquipmentDtoInfos || [];
-                setUserEquipments(equipments);
+                // 1. 同步用户数据到 store
+                await ortegaApi.user.getUserData({});
 
-                // 构建角色 Guid 到名称的映射
-                const chars = userData.userSyncData?.userCharacterDtoInfos || [];
-                const charNameMap: Record<string, string> = {};
-                
                 // 获取 CharacterMaster 来获取名称
                 const charMasterTable = await getTable<CharacterMB>('CharacterTable');
                 const charMasterMap: Record<number, CharacterMB> = {};
                 charMasterTable.forEach(m => { charMasterMap[m.id] = m; });
-
-                chars.forEach(c => {
-                    const master = charMasterMap[c.characterId];
-                    if (master) {
-                        charNameMap[c.guid] = t(master.nameKey);
-                    }
-                });
-                setCharacterNameMap(charNameMap);
+                setCharacterMasterMap(charMasterMap);
 
                 // 2. 获取 Master 数据
                 const eqMasterTable = await getTable<EquipmentMB>('EquipmentTable');
@@ -103,13 +92,37 @@ export function EquipmentPage() {
         };
 
         fetchData();
-    }, [currentAccountId, getTable, t]);
+    }, [currentAccountId, getTable]);
+
+    const userEquipments = useMemo(
+        () => currentUserSyncData?.userEquipmentDtoInfos ?? [],
+        [currentUserSyncData?.userEquipmentDtoInfos]
+    );
+
+    const characterNameMap = useMemo(() => {
+        const map: Record<string, string> = {};
+        const chars = currentUserSyncData?.userCharacterDtoInfos ?? [];
+        chars.forEach(c => {
+            const master = characterMasterMap[c.characterId];
+            if (master) {
+                map[c.guid] = t(master.nameKey);
+            }
+        });
+        return map;
+    }, [currentUserSyncData?.userCharacterDtoInfos, characterMasterMap, t]);
 
     // 合并数据并计算
     const allEquipments: UIEquipment[] = useMemo(() => {
         return userEquipments.map(eq => {
             const master = equipmentMasterMap[eq.equipmentId];
             const setMaster = master?.equipmentSetId ? setMasterMap[master.equipmentSetId] : undefined;
+
+            const sphereIds = [
+                eq.sphereId1 || 0,
+                eq.sphereId2 || 0,
+                eq.sphereId3 || 0,
+                eq.sphereId4 || 0,
+            ];
 
             // 获取每个插槽的符石 categoryId
             const sphereCategoryIds = [
@@ -129,6 +142,7 @@ export function EquipmentPage() {
                 setName: setMaster ? t(setMaster.nameKey) : undefined,
                 equippedByName: eq.characterGuid ? characterNameMap[eq.characterGuid] : undefined,
                 power: calculateEquipmentPower(eq, master),
+                sphereIds,
                 sphereCategoryIds
             };
         });
@@ -250,6 +264,7 @@ export function EquipmentPage() {
                             onEnhance={handleEnhance}
                             onEquip={handleEquip}
                             onUnequip={handleUnequip}
+                            onEditRunes={(eq) => setEditingEquipmentGuid(eq.guid)}
                         />
                     ))}
                 </div>
@@ -268,6 +283,14 @@ export function EquipmentPage() {
                     </button>
                 </div>
             )}
+
+            <RuneEditDialog
+                equipmentGuid={editingEquipmentGuid}
+                open={editingEquipmentGuid !== null}
+                onOpenChange={(open) => {
+                    if (!open) setEditingEquipmentGuid(null);
+                }}
+            />
         </div>
     );
 }

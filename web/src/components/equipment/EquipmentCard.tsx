@@ -10,10 +10,11 @@ import {
     formatStatName,
     formatStatValue,
     getRuneSlotUsage,
-    canEnhance
+    canEnhance,
+    canManageRunes
 } from '@/lib/equipmentUtils';
 import { EquipmentIconManager, SphereIconManager } from '@/lib/asset-manager';
-import { Swords, TrendingUp, XCircle } from 'lucide-react';
+import { Gem, Swords, TrendingUp, XCircle } from 'lucide-react';
 import { useTranslation } from '@/hooks/useTranslation';
 
 interface EquipmentCardProps {
@@ -22,6 +23,7 @@ interface EquipmentCardProps {
     onEnhance?: (equipment: UIEquipment) => void;
     onEquip?: (equipment: UIEquipment) => void;
     onUnequip?: (equipment: UIEquipment) => void;
+    onEditRunes?: (equipment: UIEquipment) => void;
 }
 
 export function EquipmentCard({
@@ -29,7 +31,8 @@ export function EquipmentCard({
     onViewDetails,
     onEnhance,
     onEquip,
-    onUnequip
+    onUnequip,
+    onEditRunes
 }: EquipmentCardProps) {
     const { t } = useTranslation();
     const runeUsage = getRuneSlotUsage(equipment);
@@ -137,11 +140,17 @@ export function EquipmentCard({
                                 <div className="text-xs text-muted-foreground font-medium">{t('[CommonSphereLabel]')}</div>
                                 <div className="flex items-center gap-1">
                                     {[...Array(runeUsage.total)].map((_, index) => {
+                                        const sphereId = equipment.sphereIds?.[index];
                                         const categoryId = equipment.sphereCategoryIds?.[index];
-                                        const hasSphere = index < runeUsage.used && categoryId !== undefined;
+                                        const hasSphere = categoryId !== undefined && (sphereId === undefined || sphereId > 0);
                                         return (
                                             <div
                                                 key={index}
+                                                title={
+                                                    hasSphere
+                                                        ? t('RUNE_EDIT_SLOT_OCCUPIED_TOOLTIP', [index + 1])
+                                                        : t('RUNE_EDIT_SLOT_EMPTY_TOOLTIP', [index + 1])
+                                                }
                                                 className={`w-5 h-5 rounded border-2 flex items-center justify-center overflow-hidden ${hasSphere
                                                     ? 'border-purple-500 bg-purple-100 dark:bg-purple-900'
                                                     : 'border-gray-300 bg-gray-100 dark:bg-gray-800'
@@ -209,6 +218,21 @@ export function EquipmentCard({
                         >
                             <TrendingUp className="w-4 h-4 mr-1" />
                             {t('EQUIPMENT_ENHANCE_BTN')}
+                        </Button>
+                    )}
+
+                    {onEditRunes && canManageRunes(equipment, equipment.master) && (
+                        <Button
+                            variant="outline"
+                            size="sm"
+                            className="w-full col-span-2"
+                            onClick={(e) => {
+                                e.stopPropagation();
+                                onEditRunes(equipment);
+                            }}
+                        >
+                            <Gem className="w-4 h-4 mr-1 text-purple-500" />
+                            {t('RUNE_EDIT_BTN')}
                         </Button>
                     )}
                 </div>

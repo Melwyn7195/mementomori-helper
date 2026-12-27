@@ -36,10 +36,11 @@ import {
     SphereMB,
 } from '@/api/generated';
 import { ortegaApi } from '@/api/ortega-client';
-import { getRuneSlotUsage, getSlotIcon, getSlotName } from '@/lib/equipmentUtils';
+import { canManageRunes, getRuneSlotUsage, getSlotIcon, getSlotName } from '@/lib/equipmentUtils';
 import { EquipmentIconManager, SphereIconManager } from '@/lib/asset-manager';
 import { CharacterIcon } from '@/components/character/CharacterIcon';
-import { BookOpen, ChevronRight, Loader2, Shield, Sparkles, Swords, TrendingUp, Zap } from 'lucide-react';
+import { RuneEditDialog } from '@/components/equipment/RuneEditDialog';
+import { BookOpen, ChevronRight, Gem, Loader2, Shield, Sparkles, Swords, TrendingUp, Zap } from 'lucide-react';
 import type { UICharacter } from './types';
 import { calculateCharacterDetailInfo, getUserCharacterInfoByGuid } from '@/lib/character-parameter-utils';
 
@@ -150,11 +151,14 @@ function getEquipmentRarity(rarity: EquipmentRarityFlags): { name: string; cls: 
 export function CharacterDetailDialog({ character, open, onOpenChange, lockEquipmentDeckType }: Props) {
     const { t } = useTranslation();
     const getTable = useMasterStore(state => state.getTable);
-    const getCurrentUserSyncData = useAccountStore(state => state.getCurrentUserSyncData);
+    const currentUserSyncData = useAccountStore(state =>
+        state.currentAccountId ? state.userSyncDataByAccountId[state.currentAccountId] ?? null : null
+    );
     const [detailInfo, setDetailInfo] = useState<CharacterDetailInfo | null>(null);
     const [detailLoading, setDetailLoading] = useState(false);
     const [detailError, setDetailError] = useState<string | null>(null);
     const [abilityDialogOpen, setAbilityDialogOpen] = useState(false);
+    const [editingEquipmentGuid, setEditingEquipmentGuid] = useState<string | null>(null);
     const [equipmentMasterMap, setEquipmentMasterMap] = useState<Record<number, EquipmentMB>>({});
     const [activeSkillMap, setActiveSkillMap] = useState<Record<number, ActiveSkillMB>>({});
     const [passiveSkillMap, setPassiveSkillMap] = useState<Record<number, PassiveSkillMB>>({});
@@ -264,7 +268,6 @@ export function CharacterDetailDialog({ character, open, onOpenChange, lockEquip
             setDetailLoading(true);
             setDetailError(null);
             try {
-                const currentUserSyncData = getCurrentUserSyncData();
                 const currentPlayerId = currentUserSyncData?.userStatusDtoInfo?.playerId ?? null;
                 const targetPlayerId = character.playerId ?? null;
                 if (targetPlayerId && targetPlayerId !== currentPlayerId) {
@@ -328,7 +331,14 @@ export function CharacterDetailDialog({ character, open, onOpenChange, lockEquip
         };
         fetchDetail();
         return () => { cancelled = true; };
-    }, [character, detailMasterTables, getCurrentUserSyncData, lockEquipmentDeckType, open]);
+    }, [character, currentUserSyncData, detailMasterTables, lockEquipmentDeckType, open]);
+
+    const currentPlayerId = currentUserSyncData?.userStatusDtoInfo?.playerId ?? null;
+    const canEditRunes = Boolean(
+        currentUserSyncData &&
+        (!character?.playerId || !currentPlayerId || character.playerId === currentPlayerId) &&
+        (lockEquipmentDeckType ?? LockEquipmentDeckType.None) === LockEquipmentDeckType.None
+    );
 
     const elementData = character ? getElementData(character.element) : null;
     const jobData = character ? getJobData(character.job) : null;
@@ -448,6 +458,12 @@ export function CharacterDetailDialog({ character, open, onOpenChange, lockEquip
             const master = equipmentMasterMap[eq.equipmentId];
             const rarity = master?.rarityFlags ?? EquipmentRarityFlags.None;
             const slot = master?.slotType ?? EquipmentSlotType.Weapon;
+            const sphereIds = [
+                eq.sphereId1 || 0,
+                eq.sphereId2 || 0,
+                eq.sphereId3 || 0,
+                eq.sphereId4 || 0,
+            ];
             const sphereCategoryIds = [
                 eq.sphereId1 ? sphereMasterMap[eq.sphereId1]?.categoryId : undefined,
                 eq.sphereId2 ? sphereMasterMap[eq.sphereId2]?.categoryId : undefined,
@@ -460,6 +476,7 @@ export function CharacterDetailDialog({ character, open, onOpenChange, lockEquip
                 rarity,
                 slot,
                 name: master ? t(master.nameKey) : t('CHARACTER_DETAIL_EQUIPMENT_FALLBACK', [eq.equipmentId]),
+                sphereIds,
                 sphereCategoryIds,
             };
         }).sort((a, b) => a.slot - b.slot);
@@ -530,6 +547,7 @@ export function CharacterDetailDialog({ character, open, onOpenChange, lockEquip
     };
 
     return (
+        <>
         <Dialog open={open} onOpenChange={onOpenChange}>
             <DialogContent className="max-w-4xl max-h-[90vh] overflow-y-auto">
                 {!character || !elementData || !jobData || !rarityData ? null : (
@@ -678,11 +696,17 @@ export function CharacterDetailDialog({ character, open, onOpenChange, lockEquip
                                                                         {runeUsage.total > 0 && (
                                                                             <div className="mt-2 flex items-center gap-1">
                                                                                 {[...Array(runeUsage.total)].map((_, index) => {
+                                                                                    const sphereId = item.sphereIds?.[index];
                                                                                     const categoryId = item.sphereCategoryIds?.[index];
-                                                                                    const hasSphere = index < runeUsage.used && categoryId !== undefined;
+                                                                                    const hasSphere = categoryId !== undefined && (sphereId === undefined || sphereId > 0);
                                                                                     return (
                                                                                         <div
                                                                                             key={index}
+                                                                                            title={
+                                                                                                hasSphere
+                                                                                                    ? t('RUNE_EDIT_SLOT_OCCUPIED_TOOLTIP', [index + 1])
+                                                                                                    : t('RUNE_EDIT_SLOT_EMPTY_TOOLTIP', [index + 1])
+                                                                                            }
                                                                                             className={`w-5 h-5 rounded border-2 flex items-center justify-center overflow-hidden ${hasSphere
                                                                                                 ? 'border-purple-500 bg-purple-100 dark:bg-purple-900'
                                                                                                 : 'border-gray-300 bg-gray-100 dark:bg-gray-800'
@@ -707,10 +731,22 @@ export function CharacterDetailDialog({ character, open, onOpenChange, lockEquip
                                                                         )}
                                                                     </div>
                                                                 </div>
-                                                                <div className="text-right text-xs text-muted-foreground shrink-0">
+                                                                <div className="text-right text-xs text-muted-foreground shrink-0 space-y-1">
                                                                     <div>{t('[CommonReinforceLabel]')} +{item.reinforcementLv ?? 0}</div>
                                                                     <div>{t('[EquipmentLegendaryLevelFormat]', [item.legendSacredTreasureLv ?? 0])}</div>
                                                                     <div>{t('[EquipmentMatchlessLevelFormat]', [item.matchlessSacredTreasureLv ?? 0])}</div>
+                                                                    {canEditRunes && canManageRunes(item, item.master) && (
+                                                                        <Button
+                                                                            type="button"
+                                                                            variant="outline"
+                                                                            size="sm"
+                                                                            className="h-7 px-2 text-xs mt-1"
+                                                                            onClick={() => setEditingEquipmentGuid(item.guid)}
+                                                                        >
+                                                                            <Gem className="h-3.5 w-3.5 mr-1 text-purple-500" />
+                                                                            {t('RUNE_EDIT_BTN')}
+                                                                        </Button>
+                                                                    )}
                                                                 </div>
                                                             </div>
                                                             <div className="mt-3 grid grid-cols-2 md:grid-cols-4 gap-2 text-xs">
@@ -950,5 +986,13 @@ export function CharacterDetailDialog({ character, open, onOpenChange, lockEquip
                 )}
             </DialogContent>
         </Dialog>
+        <RuneEditDialog
+            equipmentGuid={editingEquipmentGuid}
+            open={editingEquipmentGuid !== null}
+            onOpenChange={(nextOpen) => {
+                if (!nextOpen) setEditingEquipmentGuid(null);
+            }}
+        />
+        </>
     );
 }

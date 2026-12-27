@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { ArrowLeft, ArrowRight, Loader2, Plus, Search, X } from 'lucide-react';
+import { ArrowLeft, ArrowRight, ExternalLink, Loader2, Plus, Search, X } from 'lucide-react';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -11,7 +11,9 @@ import { type TamamoCharacter, type TierRow } from '@/api/autopilot-service';
 import ortegaClient from '@/api/ortega-client';
 import { DeckUseContentType } from '@/api/generated/deckUseContentType';
 import { CharacterRarityFlags } from '@/api/generated/characterRarityFlags';
+import { TowerType } from '@/api/generated/towerType';
 import type { CharacterMB } from '@/api/generated/characterMB';
+import type { QuestMB } from '@/api/generated/questMB';
 import type { UserCharacterInfo } from '@/api/generated/userCharacterInfo';
 import type { UserDeckDtoInfo } from '@/api/generated/userDeckDtoInfo';
 import { useMasterTable } from '@/hooks/useMasterData';
@@ -20,7 +22,7 @@ import { useToast } from '@/hooks/use-toast';
 import { useTranslation } from '@/hooks/useTranslation';
 import { cn } from '@/lib/utils';
 
-const DECK_OPTIONS: { type: DeckUseContentType; labelKey: string }[] = [
+const MAIN_DECK_OPTIONS: { type: DeckUseContentType; labelKey: string }[] = [
     { type: DeckUseContentType.Boss, labelKey: 'TT_DECK_BOSS' },
     { type: DeckUseContentType.Auto, labelKey: 'TT_DECK_AUTO' },
     { type: DeckUseContentType.Infinite, labelKey: 'TT_DECK_INFINITE' },
@@ -29,6 +31,25 @@ const DECK_OPTIONS: { type: DeckUseContentType; labelKey: string }[] = [
     { type: DeckUseContentType.DungeonBattle, labelKey: 'TT_DECK_CAVE' },
     { type: DeckUseContentType.LocalRaid, labelKey: 'TT_DECK_RAID' },
 ];
+
+const DECK_OPTIONS: { type: DeckUseContentType; labelKey: string }[] = [
+    ...MAIN_DECK_OPTIONS,
+    { type: DeckUseContentType.BlueTower, labelKey: '[TowerTypeBlue]' },
+    { type: DeckUseContentType.RedTower, labelKey: '[TowerTypeRed]' },
+    { type: DeckUseContentType.GreenTower, labelKey: '[TowerTypeGreen]' },
+    { type: DeckUseContentType.YellowTower, labelKey: '[TowerTypeYellow]' },
+];
+
+const MAIN_DECK_TYPES = new Set(MAIN_DECK_OPTIONS.map((d) => d.type));
+
+const SIM_DECK_CONFIG: Partial<Record<DeckUseContentType, { bk: string; towerType?: TowerType }>> = {
+    [DeckUseContentType.Boss]: { bk: 'quest' },
+    [DeckUseContentType.Infinite]: { bk: '1', towerType: TowerType.Infinite },
+    [DeckUseContentType.BlueTower]: { bk: '2', towerType: TowerType.Blue },
+    [DeckUseContentType.RedTower]: { bk: '3', towerType: TowerType.Red },
+    [DeckUseContentType.GreenTower]: { bk: '4', towerType: TowerType.Green },
+    [DeckUseContentType.YellowTower]: { bk: '5', towerType: TowerType.Yellow },
+};
 
 const SLOT_COUNT = 5;
 
@@ -80,9 +101,18 @@ interface TeamFormationDialogProps {
     onSaved: () => Promise<void> | void;
     preset?: TeamFormationPreset | null;
     defaultDeck?: DeckUseContentType;
+    currentQuestStage?: string | null;
 }
 
-export function TeamFormationDialog({ open, onOpenChange, rows, onSaved, preset, defaultDeck }: TeamFormationDialogProps) {
+export function TeamFormationDialog({
+    open,
+    onOpenChange,
+    rows,
+    onSaved,
+    preset,
+    defaultDeck,
+    currentQuestStage,
+}: TeamFormationDialogProps) {
     return (
         <Dialog open={open} onOpenChange={onOpenChange}>
             {open && (
@@ -92,6 +122,7 @@ export function TeamFormationDialog({ open, onOpenChange, rows, onSaved, preset,
                     onSaved={onSaved}
                     preset={preset}
                     defaultDeck={defaultDeck}
+                    currentQuestStage={currentQuestStage}
                 />
             )}
         </Dialog>
@@ -104,12 +135,14 @@ function TeamFormationDialogBody({
     onSaved,
     preset,
     defaultDeck,
+    currentQuestStage,
 }: Omit<TeamFormationDialogProps, 'open'>) {
-    const { t } = useTranslation();
+    const { t, language } = useTranslation();
     const { toast } = useToast();
     const userId = useAccountStore((s) => s.currentAccountId);
     const userSyncData = useAccountStore((s) => (s.currentAccountId ? s.userSyncDataByAccountId[s.currentAccountId] : null));
     const { data: characterTable } = useMasterTable<CharacterMB>('CharacterTable');
+    const { data: questTable } = useMasterTable<QuestMB>('QuestTable');
 
     const [selectedDeck, setSelectedDeck] = useState<DeckUseContentType>(defaultDeck ?? DeckUseContentType.Boss);
     const [editedSlots, setEditedSlots] = useState<(string | null)[] | null>(null);
@@ -118,6 +151,9 @@ function TeamFormationDialogBody({
     const [applyAll, setApplyAll] = useState(false);
     const [query, setQuery] = useState('');
     const [saving, setSaving] = useState(false);
+    const [simTrials, setSimTrials] = useState('1000');
+    const [simTargetOverrides, setSimTargetOverrides] = useState<Partial<Record<DeckUseContentType, string>>>({});
+    const [lastSimUrl, setLastSimUrl] = useState<string | null>(null);
     const [refreshDone, setRefreshDone] = useState(() =>
         Boolean(userSyncData?.userDeckDtoInfos && userSyncData?.userCharacterDtoInfos)
     );
@@ -271,9 +307,49 @@ function TeamFormationDialogBody({
         return { ownedCount, totalCount: slice.length };
     }, [preset, bestByCharacterId]);
 
+    const isMainDeck = MAIN_DECK_TYPES.has(selectedDeck);
+    const simConfig = SIM_DECK_CONFIG[selectedDeck];
+
+    const defaultSimTarget = useMemo(() => {
+        if (!simConfig) return '';
+        if (selectedDeck === DeckUseContentType.Boss) {
+            const nextQuestId = (userSyncData?.userBattleBossDtoInfo?.bossClearMaxQuestId ?? 0) + 1;
+            const nextQuest = questTable?.find((q) => q.id === nextQuestId);
+            return nextQuest?.memo || currentQuestStage || '';
+        }
+        if (simConfig.towerType !== undefined) {
+            const towerInfo = userSyncData?.userTowerBattleDtoInfos?.find(
+                (info) => info.towerType === simConfig.towerType
+            );
+            return towerInfo ? String((towerInfo.maxTowerBattleId ?? 0) + 1) : '1';
+        }
+        return '';
+    }, [simConfig, selectedDeck, userSyncData, questTable, currentQuestStage]);
+
+    const simTarget = simTargetOverrides[selectedDeck] ?? defaultSimTarget;
+    const playerId = userSyncData?.userStatusDtoInfo?.playerId ?? userId;
+
+    const simUrl = useMemo(() => {
+        const bv = simTarget.trim();
+        if (!simConfig || !playerId || !bv) return null;
+        const params = new URLSearchParams({
+            ap: String(playerId),
+            ad: String(selectedDeck),
+            bk: simConfig.bk,
+            bv,
+            n: simTrials,
+            lang: language === 'jaJP' ? 'ja' : 'en',
+        });
+        return `https://tamamo.dev/BattleSimulator?${params.toString()}`;
+    }, [simConfig, playerId, selectedDeck, simTarget, simTrials, language]);
+
     const handleDeckChange = (v: string) => {
         const nextDeck = Number(v) as DeckUseContentType;
         setSelectedDeck(nextDeck);
+        setLastSimUrl(null);
+        if (!MAIN_DECK_TYPES.has(nextDeck)) {
+            setApplyAll(false);
+        }
         if (!usingPreset) {
             setEditedSlots(null);
             setSelectedSlot(null);
@@ -344,32 +420,59 @@ function TeamFormationDialogBody({
         setSelectedSlot(idx);
     };
 
-    const handleSave = async () => {
-        if (!userId) return;
+    const saveFormation = async () => {
         const guids = slots.filter((g): g is string => g !== null);
         if (guids.length === 0) return;
 
+        const targets = applyAll && isMainDeck ? MAIN_DECK_OPTIONS.map((d) => d.type) : [selectedDeck];
+        for (const deckType of targets) {
+            const existing = userSyncData?.userDeckDtoInfos?.find((d) => d.deckUseContentType === deckType);
+            const existingGuids = readDeckSlots(existing).filter((g): g is string => g !== null);
+            if (existingGuids.length === guids.length && existingGuids.every((g, i) => g === guids[i])) {
+                continue;
+            }
+            await ortegaClient.user.saveUsedDeck({
+                copyPlayerId: 0,
+                deckUseContentType: deckType,
+                deckNo: existing?.deckNo ?? 1,
+                userCharacterGuids: guids,
+                useLockEquipmentInFriendBattle: false,
+            });
+        }
+    };
+
+    const handleSave = async () => {
+        if (!userId || filledCount === 0) return;
         setSaving(true);
         try {
-            const targets = applyAll ? DECK_OPTIONS.map((d) => d.type) : [selectedDeck];
-            for (const deckType of targets) {
-                const existing = userSyncData?.userDeckDtoInfos?.find((d) => d.deckUseContentType === deckType);
-                const existingGuids = readDeckSlots(existing).filter((g): g is string => g !== null);
-                if (existingGuids.length === guids.length && existingGuids.every((g, i) => g === guids[i])) {
-                    continue;
-                }
-                await ortegaClient.user.saveUsedDeck({
-                    copyPlayerId: 0,
-                    deckUseContentType: deckType,
-                    deckNo: existing?.deckNo ?? 1,
-                    userCharacterGuids: guids,
-                    useLockEquipmentInFriendBattle: false,
-                });
-            }
+            await saveFormation();
             await onSaved();
             toast({ title: t('TT_TEAM_SAVED') });
             onOpenChange(false);
         } catch (e) {
+            toast({ title: t('TT_TEAM_APPLY_FAILED'), description: String(e), variant: 'destructive' });
+        } finally {
+            setSaving(false);
+        }
+    };
+
+    const handleSaveAndSimulate = async () => {
+        if (!userId || !simUrl || filledCount === 0) return;
+        const simTab = window.open('about:blank', '_blank');
+        setLastSimUrl(null);
+        setSaving(true);
+        try {
+            await saveFormation();
+            await onSaved();
+            if (simTab) {
+                simTab.opener = null;
+                simTab.location.href = simUrl;
+            } else {
+                setLastSimUrl(simUrl);
+            }
+            toast({ title: t('TM_SIM_SAVED_TITLE'), description: t('TM_SIM_SAVED_DESC') });
+        } catch (e) {
+            simTab?.close();
             toast({ title: t('TT_TEAM_APPLY_FAILED'), description: String(e), variant: 'destructive' });
         } finally {
             setSaving(false);
@@ -403,11 +506,64 @@ function TeamFormationDialogBody({
                             </Select>
                         </div>
 
-                        <label className="flex items-center gap-2 text-xs text-muted-foreground cursor-pointer select-none">
-                            <Checkbox checked={applyAll} onCheckedChange={(c) => setApplyAll(c === true)} />
+                        <label className={cn(
+                            'flex items-center gap-2 text-xs text-muted-foreground select-none',
+                            isMainDeck ? 'cursor-pointer' : 'cursor-not-allowed opacity-50'
+                        )}>
+                            <Checkbox
+                                checked={isMainDeck && applyAll}
+                                disabled={!isMainDeck}
+                                onCheckedChange={(c) => setApplyAll(c === true)}
+                            />
                             <span>{t('TT_APPLY_ALL_DECKS')}</span>
                         </label>
                     </div>
+
+                    {simConfig && (
+                        <div className="space-y-1.5 rounded-lg border bg-muted/30 p-2.5 text-xs">
+                            <div className="flex flex-wrap items-center gap-3">
+                                <div className="flex items-center gap-1.5">
+                                    <Label htmlFor="sim-target" className="whitespace-nowrap text-xs text-muted-foreground">
+                                        {t('TM_SIM_TARGET')}
+                                    </Label>
+                                    <Input
+                                        id="sim-target"
+                                        value={simTarget}
+                                        onChange={(e) => setSimTargetOverrides((prev) => ({ ...prev, [selectedDeck]: e.target.value }))}
+                                        placeholder={selectedDeck === DeckUseContentType.Boss ? '25-1' : '1'}
+                                        className="h-7 w-24 text-xs"
+                                    />
+                                </div>
+                                <div className="flex items-center gap-1.5">
+                                    <Label htmlFor="sim-trials" className="whitespace-nowrap text-xs text-muted-foreground">
+                                        {t('TM_SIM_TRIALS')}
+                                    </Label>
+                                    <Select value={simTrials} onValueChange={setSimTrials}>
+                                        <SelectTrigger id="sim-trials" className="h-7 w-24 text-xs">
+                                            <SelectValue />
+                                        </SelectTrigger>
+                                        <SelectContent>
+                                            <SelectItem value="100">100</SelectItem>
+                                            <SelectItem value="500">500</SelectItem>
+                                            <SelectItem value="1000">1000</SelectItem>
+                                        </SelectContent>
+                                    </Select>
+                                </div>
+                                {lastSimUrl && (
+                                    <a
+                                        href={lastSimUrl}
+                                        target="_blank"
+                                        rel="noopener noreferrer"
+                                        className="inline-flex items-center gap-1 font-medium text-primary underline"
+                                    >
+                                        <ExternalLink className="h-3 w-3" />
+                                        {t('TM_SIM_OPEN_LINK')}
+                                    </a>
+                                )}
+                            </div>
+                            <p className="text-[11px] text-muted-foreground">{t('TM_SIM_HINT')}</p>
+                        </div>
+                    )}
 
                     {usingPreset && preset && (
                         <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border bg-muted/40 px-3 py-2 text-xs">
@@ -556,6 +712,17 @@ function TeamFormationDialogBody({
                     <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
                         {t('COMMON_CANCEL')}
                     </Button>
+                    {simConfig && (
+                        <Button
+                            type="button"
+                            variant="secondary"
+                            onClick={handleSaveAndSimulate}
+                            disabled={saving || filledCount === 0 || !simUrl}
+                        >
+                            {saving ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <ExternalLink className="mr-2 h-4 w-4" />}
+                            {t('TM_SIM_BUTTON')}
+                        </Button>
+                    )}
                     <Button type="button" onClick={handleSave} disabled={saving || filledCount === 0}>
                         {saving && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
                         {t('TT_SAVE_TEAM')}

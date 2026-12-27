@@ -459,6 +459,7 @@ export function TeamTiersPage() {
                 onSaved={load}
                 preset={teamPreset}
                 defaultDeck={DeckUseContentType.Boss}
+                currentQuestStage={tamamo?.stage ?? null}
             />
         </div>
     );

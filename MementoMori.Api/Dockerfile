@@ -16,6 +16,7 @@ WORKDIR /src
 COPY global.json ./
 COPY MementoMori.Common/ MementoMori.Common/
 COPY MementoMori.Ortega/ MementoMori.Ortega/
+COPY MementoMori.Core/ MementoMori.Core/
 COPY MementoMori.Api/ MementoMori.Api/
 COPY --from=web /web/dist MementoMori.Api/wwwroot/
 RUN dotnet publish MementoMori.Api -c Release -o /app
@@ -24,6 +25,6 @@ FROM mcr.microsoft.com/dotnet/aspnet:10.0
 COPY --from=build /app /app
 # 数据 (sqlite, Master, 图片缓存) 用相对路径, 放在挂载的 /data
 WORKDIR /data
-ENV ASPNETCORE_CONTENTROOT=/app ASPNETCORE_URLS=http://+:8080
+ENV ASPNETCORE_CONTENTROOT=/app ASPNETCORE_URLS=http://+:8080 Database__Path=/data/mementomori.db
 EXPOSE 8080
 ENTRYPOINT ["dotnet", "/app/MementoMori.Api.dll"]

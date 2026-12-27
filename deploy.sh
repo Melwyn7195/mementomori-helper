@@ -7,5 +7,5 @@ HOST=${DEPLOY_HOST:-$(cat .deploy-host 2>/dev/null)}
 [ -n "$HOST" ] || { echo "set DEPLOY_HOST=user@host or write it to .deploy-host"; exit 1; }
 
 rsync -az --delete --exclude bin --exclude obj --exclude node_modules --exclude /web/dist --exclude /MementoMori.Api/wwwroot --exclude /MementoMori.Api/AssetCache --exclude /MementoMori.Api/Master --exclude '/MementoMori.Api/*.db' --exclude .git \
-  global.json MementoMori.Common MementoMori.Ortega MementoMori.Api web docker-compose.yml "$HOST:mementomori-v2/src/"
+  global.json MementoMori.Common MementoMori.Ortega MementoMori.Core MementoMori.Api web docker-compose.yml "$HOST:mementomori-v2/src/"
 ssh "$HOST" 'cd mementomori-v2/src && sudo docker build -q -t mementomori-api:latest -f MementoMori.Api/Dockerfile . && sudo docker compose -p mementomori-v2 up -d --force-recreate'

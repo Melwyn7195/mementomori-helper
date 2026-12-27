@@ -11,7 +11,8 @@ import { useAccountStore } from '@/store/accountStore';
 import { useToast } from '@/hooks/use-toast';
 import { useTranslation } from '@/hooks/useTranslation';
 import { CharacterIcon } from '@/components/character/CharacterIcon';
-import { TeamFormationDialog } from '@/components/team/TeamFormationDialog';
+import { TeamFormationDialog, type TeamFormationPreset } from '@/components/team/TeamFormationDialog';
+import { DeckUseContentType } from '@/api/generated/deckUseContentType';
 import { autopilotApi, toCharacterInfo, TIERS, type BannerAdvice, type TamamoStageTeams, type TamamoTeam, type TierRow } from '@/api/autopilot-service';
 import { BASE_PATH } from '@/lib/base-path';
 
@@ -40,6 +41,45 @@ function TierSelect({ row, onChange }: { row: TierRow; onChange: (tier: string |
     );
 }
 
+function TeamList({ list }: { list: TierRow[] }) {
+    return (
+        <ul className="flex flex-wrap gap-2">
+            {list.map((r) => (
+                <li key={r.characterId} className="flex items-center gap-2 rounded-lg border py-1 pl-1 pr-3 text-sm">
+                    <CharacterIcon userCharacterInfo={toCharacterInfo(r)} size={40} />
+                    <span className={cn('rounded px-1.5 text-xs font-bold', r.tier ? tierStyle[r.tier] : 'bg-muted')}>{r.tier ?? '?'}</span>
+                    <span className="font-medium">{r.name}</span>
+                    <span className="tabular-nums text-muted-foreground">Lv{r.level}</span>
+                </li>
+            ))}
+        </ul>
+    );
+}
+
+function TamamoRow({ team, label, onUseTeam }: { team: TamamoTeam; label: string; onUseTeam: (preset: TeamFormationPreset) => void }) {
+    const { t } = useTranslation();
+    return (
+        <div className="space-y-1">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+                <p className="text-xs text-muted-foreground">{label} · {t('TM_POWER', [team.minPower.toLocaleString()])}</p>
+                <Button size="sm" variant="outline" onClick={() => onUseTeam({ label, characters: team.characters })}>
+                    {t('TT_USE_TEAM')}
+                </Button>
+            </div>
+            <ul className="flex flex-wrap gap-2">
+                {team.characters.map((c, i) => (
+                    <li key={i} className={cn('flex items-center gap-2 rounded-lg border py-1 pl-1 pr-3 text-sm', !c.owned && 'opacity-50')}
+                        title={c.owned ? undefined : t('TM_NOT_OWNED')}>
+                        <CharacterIcon userCharacterInfo={toCharacterInfo({ characterId: c.characterId, guid: '', rarityFlags: c.rarityFlags, level: 0 })} size={32} />
+                        <span className={cn('rounded px-1.5 text-xs font-bold', c.tier ? tierStyle[c.tier] : 'bg-muted')}>{c.tier ?? '?'}</span>
+                        <span className="font-medium">{c.name}</span>
+                    </li>
+                ))}
+            </ul>
+        </div>
+    );
+}
+
 export function TeamTiersPage() {
     const { t } = useTranslation();
     const { toast } = useToast();
@@ -60,9 +100,8 @@ export function TeamTiersPage() {
     }, [userId]);
 
     // 服务器按关卡缓存, 只有点刷新才强制重新请求 tamamo.dev
-    const loadTamamo = useCallback(async (refresh = false) => {
+    const fetchTamamo = useCallback(async (refresh = false) => {
         if (!userId) return;
-        setTamamo(undefined);
         autopilotApi.getTamamoKey(userId).then(setKeyStatus).catch(() => setKeyStatus(null));
         try {
             setTamamo(await autopilotApi.getTamamo(userId, refresh));
@@ -70,6 +109,11 @@ export function TeamTiersPage() {
             setTamamo(null);
         }
     }, [userId]);
+
+    const loadTamamo = useCallback((refresh = false) => {
+        setTamamo(undefined);
+        void fetchTamamo(refresh);
+    }, [fetchTamamo]);
 
     const saveKey = async (key: string) => {
         if (!userId) return;
@@ -84,9 +128,8 @@ export function TeamTiersPage() {
         }
     };
 
-    const loadBanners = useCallback(async () => {
+    const fetchBanners = useCallback(async () => {
         if (!userId) return;
-        setBanners(null);
         try {
             setBanners(await autopilotApi.getBanners(userId));
         } catch {
@@ -94,7 +137,31 @@ export function TeamTiersPage() {
         }
     }, [userId]);
 
-    useEffect(() => { load(); loadBanners(); loadTamamo(); }, [load, loadBanners, loadTamamo]);
+    const loadBanners = useCallback(() => {
+        setBanners(null);
+        void fetchBanners();
+    }, [fetchBanners]);
+
+    useEffect(() => {
+        if (!userId) return;
+        let cancelled = false;
+        autopilotApi.getTiers(userId).then((data) => {
+            if (!cancelled) setRows(data);
+        });
+        autopilotApi.getBanners(userId).then(
+            (data) => { if (!cancelled) setBanners(data); },
+            () => { if (!cancelled) setBanners([]); }
+        );
+        autopilotApi.getTamamoKey(userId).then(
+            (data) => { if (!cancelled) setKeyStatus(data); },
+            () => { if (!cancelled) setKeyStatus(null); }
+        );
+        autopilotApi.getTamamo(userId, false).then(
+            (data) => { if (!cancelled) setTamamo(data); },
+            () => { if (!cancelled) setTamamo(null); }
+        );
+        return () => { cancelled = true; };
+    }, [userId]);
 
     const setTier = async (row: TierRow, tier: string | null) => {
         await autopilotApi.setTier(row.characterId, tier);
@@ -118,6 +185,11 @@ export function TeamTiersPage() {
 
     const [applying, setApplying] = useState(false);
     const [editTeamOpen, setEditTeamOpen] = useState(false);
+    const [teamPreset, setTeamPreset] = useState<TeamFormationPreset | null>(null);
+    const openTeamEditor = (preset: TeamFormationPreset | null = null) => {
+        setTeamPreset(preset);
+        setEditTeamOpen(true);
+    };
     const applyRecommended = async () => {
         if (!userId) return;
         setApplying(true);
@@ -145,35 +217,6 @@ export function TeamTiersPage() {
     if (!rows) {
         return <div className="flex justify-center p-12"><Loader2 className="h-6 w-6 animate-spin text-muted-foreground" /></div>;
     }
-
-    const TeamList = ({ list }: { list: TierRow[] }) => (
-        <ul className="flex flex-wrap gap-2">
-            {list.map((r) => (
-                <li key={r.characterId} className="flex items-center gap-2 rounded-lg border py-1 pl-1 pr-3 text-sm">
-                    <CharacterIcon userCharacterInfo={toCharacterInfo(r)} size={40} />
-                    <span className={cn('rounded px-1.5 text-xs font-bold', r.tier ? tierStyle[r.tier] : 'bg-muted')}>{r.tier ?? '?'}</span>
-                    <span className="font-medium">{r.name}</span>
-                    <span className="tabular-nums text-muted-foreground">Lv{r.level}</span>
-                </li>
-            ))}
-        </ul>
-    );
-
-    const TamamoRow = ({ team, label }: { team: TamamoTeam; label: string }) => (
-        <div className="space-y-1">
-            <p className="text-xs text-muted-foreground">{label} · {t('TM_POWER', [team.minPower.toLocaleString()])}</p>
-            <ul className="flex flex-wrap gap-2">
-                {team.characters.map((c, i) => (
-                    <li key={i} className={cn('flex items-center gap-2 rounded-lg border py-1 pl-1 pr-3 text-sm', !c.owned && 'opacity-50')}
-                        title={c.owned ? undefined : t('TM_NOT_OWNED')}>
-                        <CharacterIcon userCharacterInfo={toCharacterInfo({ characterId: c.characterId, guid: '', rarityFlags: c.rarityFlags, level: 0 })} size={32} />
-                        <span className={cn('rounded px-1.5 text-xs font-bold', c.tier ? tierStyle[c.tier] : 'bg-muted')}>{c.tier ?? '?'}</span>
-                        <span className="font-medium">{c.name}</span>
-                    </li>
-                ))}
-            </ul>
-        </div>
-    );
 
     return (
         <div className="space-y-6">
@@ -232,11 +275,23 @@ export function TeamTiersPage() {
                             {tamamo.dataStage !== tamamo.stage && (
                                 <p className="text-sm text-amber-600 dark:text-amber-400">{t('TM_CLOSEST', [tamamo.stage, tamamo.dataStage ?? ''])}</p>
                             )}
-                            {tamamo.teams.map((team, i) => <TamamoRow key={i} team={team} label={t('TM_CLEARS', [team.clears])} />)}
-                            {tamamo.lowest && <TamamoRow team={tamamo.lowest} label={t('TM_LOWEST')} />}
+                            {tamamo.teams.map((team, i) => <TamamoRow key={i} team={team} label={t('TM_CLEARS', [team.clears])} onUseTeam={openTeamEditor} />)}
+                            {tamamo.lowest && <TamamoRow team={tamamo.lowest} label={t('TM_LOWEST')} onUseTeam={openTeamEditor} />}
                             {tamamo.usage && tamamo.usage.length > 0 && (
                                 <div className="space-y-1">
-                                    <p className="text-xs text-muted-foreground">{t('TM_USAGE', [tamamo.usageStage ?? ''])}</p>
+                                    <div className="flex flex-wrap items-center justify-between gap-2">
+                                        <p className="text-xs text-muted-foreground">{t('TM_USAGE', [tamamo.usageStage ?? ''])}</p>
+                                        <Button
+                                            size="sm"
+                                            variant="outline"
+                                            onClick={() => openTeamEditor({
+                                                label: t('TM_USAGE', [tamamo.usageStage ?? '']),
+                                                characters: tamamo.usage!.slice(0, 5).map((u) => u.character),
+                                            })}
+                                        >
+                                            {t('TM_USE_TOP_FIVE')}
+                                        </Button>
+                                    </div>
                                     <ul className="flex flex-wrap gap-2">
                                         {tamamo.usage.map(({ character: c, count }) => (
                                             <li key={c.characterId} className={cn('flex items-center gap-2 rounded-lg border py-1 pl-1 pr-3 text-sm', !c.owned && 'opacity-50')}
@@ -265,7 +320,7 @@ export function TeamTiersPage() {
                         <div className="space-y-2">
                             <div className="flex items-center justify-between gap-2">
                                 <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">{t('TT_CURRENT_TEAM')}</p>
-                                <Button size="sm" variant="outline" onClick={() => setEditTeamOpen(true)}>
+                                <Button size="sm" variant="outline" onClick={() => openTeamEditor(null)}>
                                     <Pencil className="mr-1.5 h-3.5 w-3.5" />
                                     {t('TT_EDIT_TEAM')}
                                 </Button>
@@ -396,9 +451,14 @@ export function TeamTiersPage() {
 
             <TeamFormationDialog
                 open={editTeamOpen}
-                onOpenChange={setEditTeamOpen}
+                onOpenChange={(open) => {
+                    setEditTeamOpen(open);
+                    if (!open) setTeamPreset(null);
+                }}
                 rows={rows}
                 onSaved={load}
+                preset={teamPreset}
+                defaultDeck={DeckUseContentType.Boss}
             />
         </div>
     );

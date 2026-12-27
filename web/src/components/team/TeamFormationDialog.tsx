@@ -7,12 +7,11 @@ import { Checkbox } from '@/components/ui/checkbox';
 import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { CharacterIcon } from '@/components/character/CharacterIcon';
-import { type TierRow } from '@/api/autopilot-service';
+import { type TamamoCharacter, type TierRow } from '@/api/autopilot-service';
 import ortegaClient from '@/api/ortega-client';
 import { DeckUseContentType } from '@/api/generated/deckUseContentType';
 import { CharacterRarityFlags } from '@/api/generated/characterRarityFlags';
 import type { CharacterMB } from '@/api/generated/characterMB';
-import type { UserCharacterDtoInfo } from '@/api/generated/userCharacterDtoInfo';
 import type { UserCharacterInfo } from '@/api/generated/userCharacterInfo';
 import type { UserDeckDtoInfo } from '@/api/generated/userDeckDtoInfo';
 import { useMasterTable } from '@/hooks/useMasterData';
@@ -69,41 +68,72 @@ function readDeckSlots(deck: UserDeckDtoInfo | undefined): (string | null)[] {
     return guids.map((g) => (g && g.trim().length > 0 ? g : null));
 }
 
+export interface TeamFormationPreset {
+    label: string;
+    characters: TamamoCharacter[];
+}
+
 interface TeamFormationDialogProps {
     open: boolean;
     onOpenChange: (open: boolean) => void;
     rows: TierRow[];
     onSaved: () => Promise<void> | void;
+    preset?: TeamFormationPreset | null;
+    defaultDeck?: DeckUseContentType;
 }
 
-export function TeamFormationDialog({ open, onOpenChange, rows, onSaved }: TeamFormationDialogProps) {
+export function TeamFormationDialog({ open, onOpenChange, rows, onSaved, preset, defaultDeck }: TeamFormationDialogProps) {
+    return (
+        <Dialog open={open} onOpenChange={onOpenChange}>
+            {open && (
+                <TeamFormationDialogBody
+                    onOpenChange={onOpenChange}
+                    rows={rows}
+                    onSaved={onSaved}
+                    preset={preset}
+                    defaultDeck={defaultDeck}
+                />
+            )}
+        </Dialog>
+    );
+}
+
+function TeamFormationDialogBody({
+    onOpenChange,
+    rows,
+    onSaved,
+    preset,
+    defaultDeck,
+}: Omit<TeamFormationDialogProps, 'open'>) {
     const { t } = useTranslation();
     const { toast } = useToast();
     const userId = useAccountStore((s) => s.currentAccountId);
     const userSyncData = useAccountStore((s) => (s.currentAccountId ? s.userSyncDataByAccountId[s.currentAccountId] : null));
     const { data: characterTable } = useMasterTable<CharacterMB>('CharacterTable');
 
-    const [selectedDeck, setSelectedDeck] = useState<DeckUseContentType>(DeckUseContentType.Boss);
-    const [slots, setSlots] = useState<(string | null)[]>(() => Array(SLOT_COUNT).fill(null));
-    const [activeSlot, setActiveSlot] = useState<number>(0);
+    const [selectedDeck, setSelectedDeck] = useState<DeckUseContentType>(defaultDeck ?? DeckUseContentType.Boss);
+    const [editedSlots, setEditedSlots] = useState<(string | null)[] | null>(null);
+    const [usingPreset, setUsingPreset] = useState(() => Boolean(preset));
+    const [selectedSlot, setSelectedSlot] = useState<number | null>(null);
     const [applyAll, setApplyAll] = useState(false);
     const [query, setQuery] = useState('');
     const [saving, setSaving] = useState(false);
-    const [loadingDecks, setLoadingDecks] = useState(false);
+    const [refreshDone, setRefreshDone] = useState(() =>
+        Boolean(userSyncData?.userDeckDtoInfos && userSyncData?.userCharacterDtoInfos)
+    );
 
     // Always refresh UserSyncData when the dialog opens so levels/links/decks are up to date
     useEffect(() => {
-        if (!open) return;
         let cancelled = false;
-        const hasCached = Boolean(userSyncData?.userDeckDtoInfos && userSyncData?.userCharacterDtoInfos);
-        if (!hasCached) setLoadingDecks(true);
         ortegaClient.user.getUserData({})
             .catch(() => {})
             .finally(() => {
-                if (!cancelled) setLoadingDecks(false);
+                if (!cancelled) setRefreshDone(true);
             });
         return () => { cancelled = true; };
-    }, [open]);
+    }, []);
+
+    const loadingDecks = !refreshDone && !(userSyncData?.userDeckDtoInfos && userSyncData?.userCharacterDtoInfos);
 
     const characters = useMemo<EditableCharacter[]>(() => {
         const tierByCharId = new Map<number, string | null>();
@@ -176,16 +206,6 @@ export function TeamFormationDialog({ open, onOpenChange, rows, onSaved }: TeamF
 
     const byGuid = useMemo(() => new Map(characters.map((c) => [c.guid, c])), [characters]);
 
-    // Sync slots whenever dialog opens or selectedDeck changes
-    useEffect(() => {
-        if (!open) return;
-        const deck = userSyncData?.userDeckDtoInfos?.find((d) => d.deckUseContentType === selectedDeck);
-        const next = readDeckSlots(deck);
-        setSlots(next);
-        const firstEmpty = next.findIndex((g) => g === null);
-        setActiveSlot(firstEmpty >= 0 ? firstEmpty : 0);
-    }, [open, selectedDeck, userSyncData]);
-
     const pickerCharacters = useMemo(() => {
         const seen = new Set<number>();
         const deduped: EditableCharacter[] = [];
@@ -196,6 +216,75 @@ export function TeamFormationDialog({ open, onOpenChange, rows, onSaved }: TeamF
         }
         return deduped;
     }, [characters]);
+
+    const bestByCharacterId = useMemo(
+        () => new Map(pickerCharacters.map((c) => [c.characterId, c])),
+        [pickerCharacters]
+    );
+
+    const presetResolution = useMemo(() => {
+        if (!preset) {
+            return {
+                presetSlots: Array<string | null>(SLOT_COUNT).fill(null),
+                hints: Array<string | null>(SLOT_COUNT).fill(null),
+            };
+        }
+        const presetSlots: (string | null)[] = Array(SLOT_COUNT).fill(null);
+        const hints: (string | null)[] = Array(SLOT_COUNT).fill(null);
+        const usedCharIds = new Set<number>();
+        for (let i = 0; i < SLOT_COUNT; i++) {
+            const c = preset.characters[i];
+            if (!c) continue;
+            const owned = bestByCharacterId.get(c.characterId);
+            if (owned && !usedCharIds.has(c.characterId)) {
+                presetSlots[i] = owned.guid;
+                usedCharIds.add(c.characterId);
+            } else if (!owned) {
+                hints[i] = c.name;
+            }
+        }
+        return { presetSlots, hints };
+    }, [preset, bestByCharacterId]);
+
+    const missingSlotHints = useMemo(
+        () => (usingPreset ? presetResolution.hints : Array<string | null>(SLOT_COUNT).fill(null)),
+        [usingPreset, presetResolution.hints]
+    );
+
+    const slots = useMemo(() => {
+        if (editedSlots) return editedSlots;
+        if (usingPreset && preset) return presetResolution.presetSlots;
+        const deck = userSyncData?.userDeckDtoInfos?.find((d) => d.deckUseContentType === selectedDeck);
+        return readDeckSlots(deck);
+    }, [editedSlots, usingPreset, preset, presetResolution.presetSlots, userSyncData, selectedDeck]);
+
+    const activeSlot = useMemo(() => {
+        if (selectedSlot !== null) return selectedSlot;
+        const firstEmpty = slots.findIndex((g) => g === null);
+        return firstEmpty >= 0 ? firstEmpty : 0;
+    }, [selectedSlot, slots]);
+
+    const presetCounts = useMemo(() => {
+        if (!preset) return { ownedCount: 0, totalCount: 0 };
+        const slice = preset.characters.slice(0, SLOT_COUNT);
+        const ownedCount = slice.filter((c) => bestByCharacterId.has(c.characterId)).length;
+        return { ownedCount, totalCount: slice.length };
+    }, [preset, bestByCharacterId]);
+
+    const handleDeckChange = (v: string) => {
+        const nextDeck = Number(v) as DeckUseContentType;
+        setSelectedDeck(nextDeck);
+        if (!usingPreset) {
+            setEditedSlots(null);
+            setSelectedSlot(null);
+        }
+    };
+
+    const handleResetToDeck = () => {
+        setUsingPreset(false);
+        setEditedSlots(null);
+        setSelectedSlot(null);
+    };
 
     const filteredCharacters = useMemo(() => {
         const q = query.trim().toLowerCase();
@@ -217,8 +306,8 @@ export function TeamFormationDialog({ open, onOpenChange, rows, onSaved }: TeamF
         if (existingIdx >= 0) {
             const next = [...slots];
             next[existingIdx] = null;
-            setSlots(next);
-            setActiveSlot(existingIdx);
+            setEditedSlots(next);
+            setSelectedSlot(existingIdx);
             return;
         }
 
@@ -234,25 +323,25 @@ export function TeamFormationDialog({ open, onOpenChange, rows, onSaved }: TeamF
         }
 
         next[targetIdx] = char.guid;
-        setSlots(next);
+        setEditedSlots(next);
 
         const nextEmpty = next.findIndex((g) => g === null);
-        if (nextEmpty >= 0) setActiveSlot(nextEmpty);
+        if (nextEmpty >= 0) setSelectedSlot(nextEmpty);
     };
 
     const swapSlots = (a: number, b: number) => {
         if (b < 0 || b >= SLOT_COUNT) return;
         const next = [...slots];
         [next[a], next[b]] = [next[b], next[a]];
-        setSlots(next);
-        setActiveSlot(b);
+        setEditedSlots(next);
+        setSelectedSlot(b);
     };
 
     const clearSlot = (idx: number) => {
         const next = [...slots];
         next[idx] = null;
-        setSlots(next);
-        setActiveSlot(idx);
+        setEditedSlots(next);
+        setSelectedSlot(idx);
     };
 
     const handleSave = async () => {
@@ -290,8 +379,7 @@ export function TeamFormationDialog({ open, onOpenChange, rows, onSaved }: TeamF
     const filledCount = slots.filter(Boolean).length;
 
     return (
-        <Dialog open={open} onOpenChange={onOpenChange}>
-            <DialogContent className="sm:max-w-2xl max-h-[90vh] flex flex-col">
+        <DialogContent className="sm:max-w-2xl max-h-[90vh] flex flex-col">
                 <DialogHeader>
                     <DialogTitle>{t('TT_EDIT_TEAM_TITLE')}</DialogTitle>
                     <DialogDescription>{t('TT_EDIT_TEAM_DESC')}</DialogDescription>
@@ -303,7 +391,7 @@ export function TeamFormationDialog({ open, onOpenChange, rows, onSaved }: TeamF
                             <Label htmlFor="deck-select" className="text-xs font-medium text-muted-foreground">
                                 {t('TT_DECK_LABEL')}
                             </Label>
-                            <Select value={String(selectedDeck)} onValueChange={(v) => setSelectedDeck(Number(v) as DeckUseContentType)}>
+                            <Select value={String(selectedDeck)} onValueChange={handleDeckChange}>
                                 <SelectTrigger id="deck-select" className="h-8 w-48">
                                     <SelectValue />
                                 </SelectTrigger>
@@ -321,6 +409,19 @@ export function TeamFormationDialog({ open, onOpenChange, rows, onSaved }: TeamF
                         </label>
                     </div>
 
+                    {usingPreset && preset && (
+                        <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border bg-muted/40 px-3 py-2 text-xs">
+                            <span className="text-muted-foreground">
+                                {presetCounts.ownedCount === presetCounts.totalCount
+                                    ? t('TM_PRESET_BANNER_ALL_OWNED', [preset.label, presetCounts.totalCount])
+                                    : t('TM_PRESET_BANNER', [preset.label, presetCounts.ownedCount, presetCounts.totalCount])}
+                            </span>
+                            <Button type="button" variant="ghost" size="sm" className="h-7 px-2 text-xs" onClick={handleResetToDeck}>
+                                {t('TM_RESET_TO_DECK')}
+                            </Button>
+                        </div>
+                    )}
+
                     {loadingDecks ? (
                         <div className="flex justify-center py-6">
                             <Loader2 className="h-5 w-5 animate-spin text-muted-foreground" />
@@ -333,7 +434,7 @@ export function TeamFormationDialog({ open, onOpenChange, rows, onSaved }: TeamF
                                 return (
                                     <div
                                         key={idx}
-                                        onClick={() => setActiveSlot(idx)}
+                                        onClick={() => setSelectedSlot(idx)}
                                         className={cn(
                                             'relative flex flex-col items-center justify-between rounded-lg border p-2 text-center cursor-pointer transition-colors min-h-[112px]',
                                             isActive ? 'border-primary bg-primary/5 ring-1 ring-primary' : 'hover:bg-muted/50'
@@ -386,9 +487,17 @@ export function TeamFormationDialog({ open, onOpenChange, rows, onSaved }: TeamF
                                                 </div>
                                             </>
                                         ) : (
-                                            <div className="flex flex-1 flex-col items-center justify-center text-muted-foreground">
+                                            <div className="flex w-full flex-1 flex-col items-center justify-center text-muted-foreground">
                                                 <Plus className="h-5 w-5" />
                                                 <span className="mt-1 text-[11px]">{t('TT_EMPTY_SLOT')}</span>
+                                                {missingSlotHints[idx] && (
+                                                    <span
+                                                        className="mt-0.5 max-w-full truncate px-1 text-[10px] text-muted-foreground/80"
+                                                        title={missingSlotHints[idx]!}
+                                                    >
+                                                        {t('TM_MISSING_SLOT', [missingSlotHints[idx]!])}
+                                                    </span>
+                                                )}
                                             </div>
                                         )}
                                     </div>
@@ -453,6 +562,5 @@ export function TeamFormationDialog({ open, onOpenChange, rows, onSaved }: TeamF
                     </Button>
                 </DialogFooter>
             </DialogContent>
-        </Dialog>
     );
 }

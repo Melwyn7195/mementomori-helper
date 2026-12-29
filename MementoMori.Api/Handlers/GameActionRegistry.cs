@@ -58,6 +58,7 @@ public static class GameActionRegistry
         typeof(GuildCheckinHandler),
         typeof(GuildRaidBattleHandler),
         typeof(GuildTowerHandler),
+        typeof(GuildDefenseHandler),
         typeof(FriendManageHandler),
         typeof(AchievementRewardHandler),
         typeof(BountyQuestRewardHandler),

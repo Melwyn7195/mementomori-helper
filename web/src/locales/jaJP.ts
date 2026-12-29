@@ -47,6 +47,7 @@ export default {
     'ACTION_GvgReward': 'GVG報酬',
     'ACTION_GuildRaidBattle': 'ギルドレイドバトル',
     'ACTION_GuildTower': 'ギルドタワー',
+    'ACTION_GuildDefense': 'ギルドバトル防衛を配置',
     'ACTION_FriendManage': 'フレンド管理',
     'ACTION_BountyQuestReward': 'バウンティクエスト報酬',
     'ACTION_BountyQuestDispatch': 'バウンティクエスト派遣',

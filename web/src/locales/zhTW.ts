@@ -47,6 +47,7 @@ export default {
     'ACTION_GvgReward': 'GVG獎勵',
     'ACTION_GuildRaidBattle': '公會Raid戰鬥',
     'ACTION_GuildTower': '公會塔',
+    'ACTION_GuildDefense': '部署公會戰防守',
     'ACTION_FriendManage': '好友管理',
     'ACTION_BountyQuestReward': '賞金任務獎勵',
     'ACTION_BountyQuestDispatch': '賞金任務派遣',

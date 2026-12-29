@@ -47,6 +47,7 @@ export default {
     'ACTION_GvgReward': 'GVG 보상',
     'ACTION_GuildRaidBattle': '길드 레이드 전투',
     'ACTION_GuildTower': '길드 탑',
+    'ACTION_GuildDefense': '길드전 방어 배치',
     'ACTION_FriendManage': '친구 관리',
     'ACTION_BountyQuestReward': '바운티 퀘스트 보상',
     'ACTION_BountyQuestDispatch': '바운티 퀘스트 파견',

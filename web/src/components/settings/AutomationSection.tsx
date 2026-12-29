@@ -41,7 +41,6 @@ const cronItems: ReadonlyArray<{
     labelKey: string;
     actionKey?: string;
 }> = [
-    { switchKey: 'autoDailyRoutine', cronKey: 'dailyRoutineJobCron', labelKey: 'AUTO_CRON_DAILY_ROUTINE', actionKey: 'DailyRoutine' },
     { switchKey: 'autoPvp', cronKey: 'pvpJobCron', labelKey: 'AUTO_CRON_PVP', actionKey: 'ArenaPvp' },
     { switchKey: 'autoLegendLeague', cronKey: 'legendLeagueJobCron', labelKey: 'AUTO_CRON_LEGEND_LEAGUE', actionKey: 'LegendLeague' },
     { switchKey: 'autoLocalRaid', cronKey: 'autoLocalRaidJobCron', labelKey: 'AUTO_CRON_LOCAL_RAID', actionKey: 'LocalRaid' },
@@ -120,7 +119,7 @@ export function AutomationSection({ config, onChange, onResetCron }: AutomationS
         const disabledList = config[listKey] || [];
         const isDaily = listKey === 'disabledDailyActions';
         const defaultActions = isDaily
-            ? ['DailyLoginBonus', 'VipDailyGift', 'MonthlyBoost', 'AutoBattleReward', 'FriendPointTransfer', 'PresentReceive', 'EquipmentReinforcement', 'BossQuickBattle', 'InfiniteTower', 'BossHighSpeedBattle', 'GvgReward', 'GuildCheckin', 'GuildRaidBattle', 'GuildTower', 'FriendManage', 'AchievementReward', 'BountyQuestReward', 'BountyQuestDispatch', 'ArenaPvp', 'DungeonBattle', 'FreeGacha', 'CharacterRankUp', 'EquipmentCastAll',
+            ? ['DailyLoginBonus', 'VipDailyGift', 'MonthlyBoost', 'AutoBattleReward', 'FriendPointTransfer', 'PresentReceive', 'EquipmentReinforcement', 'BossQuickBattle', 'InfiniteTower', 'BossHighSpeedBattle', 'GvgReward', 'GuildCheckin', 'GuildRaidBattle', 'GuildTower', 'GuildDefense', 'FriendManage', 'AchievementReward', 'BountyQuestReward', 'BountyQuestDispatch', 'ArenaPvp', 'DungeonBattle', 'FreeGacha', 'CharacterRankUp', 'EquipmentCastAll',
                 // Freebies: claim-only rewards (character memories can be kept as a diamond reserve by turning it off)
                 'CharacterStoryReward', 'FriendMissionReward', 'PanelBingoReward', 'PopularityVoteReward', 'RentalRaidShareReward', 'EquipmentSynchroMission', 'MissionReward', 'AutoUseItems']
             : ['DailyLoginBonus', 'BountyQuestDispatch', 'PresentReceive', 'AutoBattleReward', 'GuildRaidBattle', 'GuildTower', 'GvgReward', 'FriendPointTransfer', 'BountyQuestReward', 'MissionReward', 'FreeGacha', 'AutoUseItems', 'BookSortAuto'];

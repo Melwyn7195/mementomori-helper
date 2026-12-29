@@ -1,32 +1,41 @@
-import { useEffect } from 'react';
+import type React from 'react';
+import { Suspense, lazy, useEffect } from 'react';
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
 import { Toaster } from './components/ui/toaster';
 import { useLocalizationStore } from './store/localization-store';
 import { useMasterStore } from './store/masterStore';
 import { MainLayout } from './components/layout/MainLayout';
-import { DashboardPage } from './pages/DashboardPage';
-import { CharactersPage } from './pages/CharactersPage';
-import { EquipmentPage } from './pages/EquipmentPage';
-import { ItemsPage } from './pages/ItemsPage';
-import { BattlePage } from './pages/BattlePage';
-import { TowerPage } from './pages/TowerPage';
-import { WishingFountainPage } from './pages/WishingFountainPage';
-import { MissionsPage } from './pages/MissionsPage';
-import { ShopPage } from './pages/ShopPage';
-import { GachaPage } from './pages/GachaPage';
-import { PVPPage } from './pages/PVPPage';
-import { GuildPage } from './pages/GuildPage';
-import { TimeSpaceCavePage } from './pages/TimeSpaceCavePage';
-import { PhantomTemplePage } from './pages/PhantomTemplePage';
-import { FriendsPage } from './pages/FriendsPage';
-import { SettingsPage } from './pages/SettingsPage';
-import { AccountsPage } from './pages/AccountsPage';
-import { AutomationPage } from './pages/AutomationPage';
-import { BattleLogPage } from './pages/BattleLogPage';
-import { AutopilotPage } from './pages/AutopilotPage';
-import { TeamTiersPage } from './pages/TeamTiersPage';
 import { BASE_PATH } from './lib/base-path';
 import './index.css';
+
+function lazyNamed<T extends Record<string, React.ComponentType>>(
+  loader: () => Promise<T>,
+  exportName: keyof T
+) {
+  return lazy(() => loader().then((m) => ({ default: m[exportName] })));
+}
+
+const AccountsPage = lazyNamed(() => import('./pages/AccountsPage'), 'AccountsPage');
+const DashboardPage = lazyNamed(() => import('./pages/DashboardPage'), 'DashboardPage');
+const CharactersPage = lazyNamed(() => import('./pages/CharactersPage'), 'CharactersPage');
+const EquipmentPage = lazyNamed(() => import('./pages/EquipmentPage'), 'EquipmentPage');
+const ItemsPage = lazyNamed(() => import('./pages/ItemsPage'), 'ItemsPage');
+const BattlePage = lazyNamed(() => import('./pages/BattlePage'), 'BattlePage');
+const TowerPage = lazyNamed(() => import('./pages/TowerPage'), 'TowerPage');
+const WishingFountainPage = lazyNamed(() => import('./pages/WishingFountainPage'), 'WishingFountainPage');
+const MissionsPage = lazyNamed(() => import('./pages/MissionsPage'), 'MissionsPage');
+const ShopPage = lazyNamed(() => import('./pages/ShopPage'), 'ShopPage');
+const GachaPage = lazyNamed(() => import('./pages/GachaPage'), 'GachaPage');
+const PVPPage = lazyNamed(() => import('./pages/PVPPage'), 'PVPPage');
+const GuildPage = lazyNamed(() => import('./pages/GuildPage'), 'GuildPage');
+const TimeSpaceCavePage = lazyNamed(() => import('./pages/TimeSpaceCavePage'), 'TimeSpaceCavePage');
+const PhantomTemplePage = lazyNamed(() => import('./pages/PhantomTemplePage'), 'PhantomTemplePage');
+const FriendsPage = lazyNamed(() => import('./pages/FriendsPage'), 'FriendsPage');
+const BattleLogPage = lazyNamed(() => import('./pages/BattleLogPage'), 'BattleLogPage');
+const AutopilotPage = lazyNamed(() => import('./pages/AutopilotPage'), 'AutopilotPage');
+const TeamTiersPage = lazyNamed(() => import('./pages/TeamTiersPage'), 'TeamTiersPage');
+const AutomationPage = lazyNamed(() => import('./pages/AutomationPage'), 'AutomationPage');
+const SettingsPage = lazyNamed(() => import('./pages/SettingsPage'), 'SettingsPage');
 
 function App() {
   const { currentLanguage, fetchResources } = useLocalizationStore();
@@ -86,7 +95,20 @@ function App() {
       <BrowserRouter basename={BASE_PATH || undefined}>
         <Routes>
           {/* 账号管理页面 - 独立页面，不使用 MainLayout */}
-          <Route path="/accounts" element={<AccountsPage />} />
+          <Route
+            path="/accounts"
+            element={
+              <Suspense
+                fallback={
+                  <div className="flex min-h-screen items-center justify-center text-sm text-muted-foreground">
+                    Loading...
+                  </div>
+                }
+              >
+                <AccountsPage />
+              </Suspense>
+            }
+          />
 
           {/* 主应用 - 使用 MainLayout */}
           <Route element={<MainLayout />}>

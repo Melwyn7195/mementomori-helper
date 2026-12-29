@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { Suspense, useState } from 'react';
 import { Sidebar } from './Sidebar';
 import { Header } from './Header';
 import { Outlet, Navigate } from 'react-router-dom';
@@ -19,7 +19,15 @@ export function MainLayout() {
             <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
                 <Header onMenu={() => setNavOpen(true)} />
                 <main className="flex-1 overflow-y-auto bg-muted/30 p-3 md:p-6">
-                    <Outlet />
+                    <Suspense
+                        fallback={
+                            <div className="flex h-full min-h-[200px] items-center justify-center text-sm text-muted-foreground">
+                                Loading...
+                            </div>
+                        }
+                    >
+                        <Outlet />
+                    </Suspense>
                 </main>
             </div>
             <GlobalLogConsole />

@@ -184,6 +184,7 @@ public partial class NetworkManager : IDisposable
         // 设置当前世界对应的 TimeServer（worldId 前缀）
         var timeServerId = playerDataInfo.WorldId / 1000;
         TimeServerMb = TimeServerTable.GetById(timeServerId);
+        UserSyncData.TimeServerId = timeServerId;
 
         // 设置服务器 Host
         await SetServerHostAsync(worldId);
@@ -203,6 +204,21 @@ public partial class NetworkManager : IDisposable
         _authTokenOfMagicOnion = loginPlayerResponse.AuthTokenOfMagicOnion;
 
         _logger.LogInformation("Logged in to world {WorldId}, PlayerId: {PlayerId}", worldId, PlayerId);
+    }
+
+    /// <summary>
+    /// 根据世界 ID 恢复 TimeServer 信息（不修改 CurrentWorldId，保留登录状态语义）
+    /// </summary>
+    public void RestoreWorldTimeServer(long worldId)
+    {
+        if (worldId <= 0)
+        {
+            return;
+        }
+
+        var timeServerId = worldId / 1000;
+        TimeServerMb = TimeServerTable.GetById(timeServerId);
+        UserSyncData.TimeServerId = timeServerId;
     }
 
     public void ConfigureRequestDelay(

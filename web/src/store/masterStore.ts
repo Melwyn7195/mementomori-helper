@@ -30,6 +30,18 @@ const memoryCache: Record<string, MasterBookBase> = {};
 // 同步锁，防止并发重复同步同一个表
 const syncingLocks = new Map<string, Promise<void>>();
 
+// 并发 sync() 去重锁
+let manifestSyncPromise: Promise<void> | null = null;
+
+async function ensureManifestReady(get: () => MasterState): Promise<Map<string, MasterTableManifest>> {
+    if (manifestSyncPromise) {
+        await manifestSyncPromise;
+    } else if (get().manifestMap.size === 0 && get().isInitializing) {
+        await get().sync();
+    }
+    return get().manifestMap;
+}
+
 // 内部方法：检查并同步特定表
 async function ensureTableSynced<T extends MasterBookBase>(
     tableName: string,
@@ -99,30 +111,39 @@ export const useMasterStore = create<MasterState>((set, get) => ({
     manifestMap: new Map(),
 
     sync: async () => {
-        set({ isSyncing: true });
-        try {
-            const manifest = await masterService.getManifest();
-            const { tables, version } = manifest;
-
-            // 只存储清单信息，不下载数据
-            const manifestMap = new Map<string, MasterTableManifest>();
-            for (const table of tables) {
-                manifestMap.set(table.name, table);
-            }
-
-            set({
-                version,
-                manifestMap,
-                progress: { current: 0, total: tables.length },
-                isInitializing: false
-            });
-            console.log(`[MasterStore] Manifest loaded: ${tables.length} tables, version: ${version}`);
-        } catch (error) {
-            console.error('[MasterStore] Failed to load manifest:', error);
-            set({ isInitializing: false });
-        } finally {
-            set({ isSyncing: false });
+        if (manifestSyncPromise) {
+            return manifestSyncPromise;
         }
+
+        manifestSyncPromise = (async () => {
+            set({ isSyncing: true });
+            try {
+                const manifest = await masterService.getManifest();
+                const { tables, version } = manifest;
+
+                // 只存储清单信息，不下载数据
+                const manifestMap = new Map<string, MasterTableManifest>();
+                for (const table of tables) {
+                    manifestMap.set(table.name, table);
+                }
+
+                set({
+                    version,
+                    manifestMap,
+                    progress: { current: 0, total: tables.length },
+                    isInitializing: false
+                });
+                console.log(`[MasterStore] Manifest loaded: ${tables.length} tables, version: ${version}`);
+            } catch (error) {
+                console.error('[MasterStore] Failed to load manifest:', error);
+                set({ isInitializing: false });
+            } finally {
+                set({ isSyncing: false });
+                manifestSyncPromise = null;
+            }
+        })();
+
+        return manifestSyncPromise;
     },
 
     getRecord: async <T extends MasterBookBase>(tableName: string, id: number): Promise<T | null> => {
@@ -131,7 +152,7 @@ export const useMasterStore = create<MasterState>((set, get) => ({
         if (memoryCache[cacheKey]) return memoryCache[cacheKey] as T;
 
         // 确保表已同步
-        const { manifestMap } = get();
+        const manifestMap = await ensureManifestReady(get);
         if (manifestMap.size > 0) {
             await ensureTableSynced<T>(tableName, manifestMap);
         }
@@ -146,7 +167,7 @@ export const useMasterStore = create<MasterState>((set, get) => ({
 
     getTable: async <T extends MasterBookBase>(tableName: string): Promise<T[]> => {
         // 确保表已同步
-        const { manifestMap } = get();
+        const manifestMap = await ensureManifestReady(get);
         if (manifestMap.size > 0) {
             await ensureTableSynced<T>(tableName, manifestMap);
         }
@@ -155,7 +176,7 @@ export const useMasterStore = create<MasterState>((set, get) => ({
     },
 
     syncTable: async <T extends MasterBookBase>(tableName: string): Promise<T[]> => {
-        const { manifestMap } = get();
+        const manifestMap = await ensureManifestReady(get);
         if (manifestMap.size > 0) {
             await ensureTableSynced<T>(tableName, manifestMap);
         }

@@ -28,6 +28,9 @@ export function Header({ onMenu }: { onMenu: () => void }) {
     const navigate = useNavigate();
     const { t, currentLanguage } = useLocalizationStore();
     const currentAccountId = useAccountStore((state) => state.currentAccountId);
+    const currentWorldId = useAccountStore(
+        (state) => state.accounts.find((a) => a.userId === state.currentAccountId)?.currentWorldId ?? null
+    );
     const setUserInfo = useUserStore((state) => state.setUserInfo);
     const timeManager = useTimeManager();
     const getTable = useMasterStore((state) => state.getTable);
@@ -53,13 +56,15 @@ export function Header({ onMenu }: { onMenu: () => void }) {
             }
             // 初始化服务器时间偏移
             try {
-                const timeServerId = response.userSyncData.timeServerId;
+                const timeServerId = response.userSyncData.timeServerId || (currentWorldId ? Math.floor(currentWorldId / 1000) : 0);
                 if (timeServerId) {
                     const timeServers = await getTable<TimeServerMB>('TimeServerTable');
-                    const ts = timeServers.find(s => s.timeServerType === timeServerId);
+                    const ts = timeServers.find((s) => s.id === timeServerId || s.timeServerType === timeServerId);
                     if (ts?.differenceDateTimeFromUtc) {
                         timeManager.setDiffFromUtc(ts.differenceDateTimeFromUtc);
                     }
+                } else {
+                    timeManager.setDiffFromUtc('');
                 }
             } catch (error) {
                 console.error('Failed to fetch header user data:', error);
@@ -68,21 +73,20 @@ export function Header({ onMenu }: { onMenu: () => void }) {
 
         fetchHeaderData();
         return () => { cancelled = true; };
-    }, [currentAccountId, setUserInfo, getTable, timeManager]);
+    }, [currentAccountId, currentWorldId, setUserInfo, getTable, timeManager]);
 
     // 每秒刷新服务器时间显示
     useEffect(() => {
         const update = () => {
-            const d = new Date(timeManager.getServerNowMs());
-            const pad = (n: number) => n.toString().padStart(2, '0');
-            setServerTimeStr(
-                `${d.getFullYear()}/${pad(d.getMonth() + 1)}/${pad(d.getDate())} ` +
-                `${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`
-            );
+            setServerTimeStr(timeManager.isInitialized() ? timeManager.formatServerDateTime() : '--:--:--');
         };
         update();
+        const unsubscribe = timeManager.subscribe(update);
         const timer = setInterval(update, 1000);
-        return () => clearInterval(timer);
+        return () => {
+            unsubscribe();
+            clearInterval(timer);
+        };
     }, [timeManager]);
 
     const dateTimeLocales: Record<string, string> = {

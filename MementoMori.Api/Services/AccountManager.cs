@@ -144,6 +144,16 @@ public partial class AccountManager
                     AccountInfo = accountInfo,
                     NetworkManager = networkManager
                 };
+
+                if (entity.CurrentWorldId is > 0)
+                {
+                    networkManager.RestoreWorldTimeServer(entity.CurrentWorldId.Value);
+                    if (networkManager.TimeServerMb != null)
+                    {
+                        context.TimeManager.SetTimeServerMb(networkManager.TimeServerMb);
+                    }
+                }
+
                 return context;
             });
         }).Value;

@@ -72,10 +72,13 @@ interface ProcessedQuest {
 export function WishingFountainPage() {
     const { t } = useTranslation();
     const timeManager = useTimeManager();
+    const currentAccountId = useAccountStore((state) => state.currentAccountId);
+    const currentWorldId = useAccountStore(
+        (state) => state.accounts.find((a) => a.userId === state.currentAccountId)?.currentWorldId ?? null
+    );
     const [loading, setLoading] = useState(true);
     const [dispatching, setDispatching] = useState<number | string | null>(null);
     const [quests, setQuests] = useState<ProcessedQuest[]>([]);
-    const [serverTime, setServerTime] = useState(() => timeManager.getServerNowMs());
 
     const { data: timeServers } = useMasterTable<TimeServerMB>('TimeServerTable');
     const { getItemName } = useItemName();
@@ -89,10 +92,15 @@ export function WishingFountainPage() {
         const initTime = async () => {
             try {
                 const res = await ortegaApi.user.getUserData({});
-                if (res.userSyncData && timeServers) {
-                    const ts = timeServers.find(s => s.timeServerType === res.userSyncData?.timeServerId);
-                    if (ts) {
-                        timeManager.setDiffFromUtc(ts.differenceDateTimeFromUtc);
+                if (timeServers) {
+                    const timeServerId = res.userSyncData?.timeServerId || (currentWorldId ? Math.floor(currentWorldId / 1000) : 0);
+                    if (timeServerId) {
+                        const ts = timeServers.find(s => s.id === timeServerId || s.timeServerType === timeServerId);
+                        if (ts?.differenceDateTimeFromUtc) {
+                            timeManager.setDiffFromUtc(ts.differenceDateTimeFromUtc);
+                        }
+                    } else {
+                        timeManager.setDiffFromUtc('');
                     }
                 }
             } catch (error) {
@@ -102,7 +110,7 @@ export function WishingFountainPage() {
         if (timeServers) {
             initTime();
         }
-    }, [timeServers]);
+    }, [timeServers, currentAccountId, currentWorldId, timeManager]);
 
     const fetchQuests = useCallback(async (silent = false) => {
         try {
@@ -112,7 +120,7 @@ export function WishingFountainPage() {
             const templates: BountyQuestInfo[] = response.bountyQuestInfos || [];
             const userQuests: UserBountyQuestDtoInfo[] = response.userBountyQuestDtoInfos || [];
 
-            const nowMs = timeManager.getServerNowMs();
+            const nowMs = Date.now();
 
             const processed = templates.map((tpl: BountyQuestInfo) => {
                 const instance = userQuests.find((uq: UserBountyQuestDtoInfo) => uq.bountyQuestId === tpl.bountyQuestId);
@@ -191,8 +199,7 @@ export function WishingFountainPage() {
     // 每秒更新当前时间，实现倒计时效果
     useEffect(() => {
         const timer = setInterval(() => {
-            const nowMs = timeManager.getServerNowMs();
-            setServerTime(nowMs);
+            const nowMs = Date.now();
 
             setQuests(prev => prev.map(q => {
                 if (q.status === 'OnGoing') {

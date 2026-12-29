@@ -5,6 +5,7 @@ import { useToast } from '@/hooks/use-toast';
 import { useTranslation } from '@/hooks/useTranslation';
 import { accountApi, type WorldInfo } from '@/api/account-service';
 import { useAccountStore } from '@/store/accountStore';
+import { removeTimeManager } from '@/lib/time-manager';
 
 /**
  * 同一个账号在多个世界各有一个角色: 选 bot 用哪一个 (切换后会重新登录, 之后也一直留在这个世界)
@@ -32,6 +33,7 @@ export function WorldSelect({ userId, currentWorldId, onSwitched }: { userId: nu
         try {
             await accountApi.switchWorld(userId, worldId);
             useAccountStore.getState().setUserSyncData(userId, null);
+            removeTimeManager(userId);
             toast({ title: t('WORLD_SWITCHED', [worldId]) });
             setWorlds(null);
             onSwitched();

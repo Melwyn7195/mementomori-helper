@@ -2,6 +2,7 @@ using Microsoft.AspNetCore.Mvc;
 using MementoMori.Api.Infrastructure;
 using MementoMori.Api.Services;
 using MementoMori.Ortega.Share.Data.ApiInterface.User;
+using MementoMori.Ortega.Share.Master;
 using System.Text.Json;
 
 namespace MementoMori.Api.Controllers
@@ -50,6 +51,31 @@ namespace MementoMori.Api.Controllers
                 {
                     var accountContext = await _accountManager.GetOrCreateAsync(userId);
                     var userSyncData = accountContext.NetworkManager.UserSyncData;
+
+                    var resolvedTimeServerId = accountContext.NetworkManager.TimeServerMb?.Id
+                        ?? (accountContext.AccountInfo.CurrentWorldId is > 0
+                            ? accountContext.AccountInfo.CurrentWorldId.Value / 1000
+                            : (long?)null)
+                        ?? userSyncData.TimeServerId;
+
+                    if (resolvedTimeServerId is > 0)
+                    {
+                        userSyncData.TimeServerId = resolvedTimeServerId.Value;
+
+                        if (accountContext.NetworkManager.TimeServerMb == null)
+                        {
+                            var ts = TimeServerTable.GetById(resolvedTimeServerId.Value);
+                            if (ts != null)
+                            {
+                                accountContext.NetworkManager.RestoreWorldTimeServer(
+                                    accountContext.AccountInfo.CurrentWorldId is > 0
+                                        ? accountContext.AccountInfo.CurrentWorldId.Value
+                                        : resolvedTimeServerId.Value * 1000);
+                                accountContext.TimeManager.SetTimeServerMb(ts);
+                            }
+                        }
+                    }
+
                     var interceptedResponse = new GetUserDataResponse
                     {
                         UserSyncData = userSyncData

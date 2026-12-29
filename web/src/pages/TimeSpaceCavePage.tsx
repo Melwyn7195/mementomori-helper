@@ -121,8 +121,7 @@ export function TimeSpaceCavePage() {
         if (!battleInfo) return;
 
         const updateTimer = () => {
-            const now = timeManager.getServerNowMs();
-            const remaining = battleInfo.utcEndTimeStamp - now;
+            const remaining = battleInfo.utcEndTimeStamp - Date.now();
             if (remaining > 0) {
                 setRefreshTimeLeft(timeManager.formatTimeSpan(remaining));
             } else {

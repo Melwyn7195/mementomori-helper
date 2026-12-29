@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback, useMemo } from 'react';
+import { useState, useEffect, useCallback, useMemo, useSyncExternalStore } from 'react';
 import { ortegaApi } from '@/api/ortega-client';
 import { useMasterTable } from '@/hooks/useMasterData';
 import { LocalRaidBannerMB } from '@/api/generated/localRaidBannerMB';
@@ -32,6 +32,10 @@ export function useLocalRaidInfo() {
     const currentUserSyncData = getCurrentUserSyncData();
     const playerId = currentUserSyncData?.userStatusDtoInfo?.playerId ?? 0;
     const timeManager = useTimeManager();
+    const timeOffsetMs = useSyncExternalStore(
+        useCallback((listener) => timeManager.subscribe(listener), [timeManager]),
+        () => timeManager.getDiffFromUtcMs()
+    );
 
     // 获取 Master 数据
     const { data: bannerTable, loading: bannerLoading } = useMasterTable<LocalRaidBannerMB>('LocalRaidBannerTable');
@@ -86,8 +90,8 @@ export function useLocalRaidInfo() {
         }
 
         const schedule = bonusScheduleTable[0];
-        const now = new Date(timeManager.getServerNowMs());
-        const currentTime = now.getHours() * 100 + now.getMinutes();
+        const now = new Date(timeManager.getServerLocalTimestampMs());
+        const currentTime = now.getUTCHours() * 100 + now.getUTCMinutes();
         const toHHMM = (timeValue: number) => Math.floor(timeValue / 100);
 
         for (const time of schedule.localRaidStartEndTimes) {
@@ -121,7 +125,7 @@ export function useLocalRaidInfo() {
             nextBonusTime: nextTime,
             bonusRate: schedule.rewardBonusRate / 100
         };
-    }, [bonusScheduleTable]);
+    }, [bonusScheduleTable, timeManager, timeOffsetMs]);
 
     const bonusScheduleTimes = useMemo(() => {
         return bonusScheduleTable?.[0]?.localRaidStartEndTimes ?? [];
@@ -133,7 +137,7 @@ export function useLocalRaidInfo() {
             return null;
         }
 
-        const nowMs = timeManager.getServerNowMs();
+        const nowMs = timeManager.getServerLocalTimestampMs();
         const worldCreateMs = worldCreateTimestamp < 1_000_000_000_000
             ? worldCreateTimestamp * 1000
             : worldCreateTimestamp;
@@ -149,7 +153,7 @@ export function useLocalRaidInfo() {
         }
 
         return maxLevel;
-    }, [currentUserSyncData?.createWorldLocalTimeStamp, questGroupTable, timeManager]);
+    }, [currentUserSyncData?.createWorldLocalTimeStamp, questGroupTable, timeManager, timeOffsetMs]);
 
     // 获取殿堂名称
     const getTempleName = useCallback((bannerId: number): string => {

@@ -4,31 +4,100 @@
  */
 export class TimeManager {
     private diffFromUtcMs: number = 0;
+    private initialized: boolean = false;
+    private listeners = new Set<() => void>();
 
     constructor() { }
+
+    private notify(): void {
+        for (const listener of this.listeners) {
+            listener();
+        }
+    }
 
     /**
      * 设置时间偏移量
      * @param diffFromUtc 格式如 "+09:00:00" 或 "-05:00:00"
      */
     public setDiffFromUtc(diffFromUtc: string) {
+        const prevDiff = this.diffFromUtcMs;
+        const prevInitialized = this.initialized;
+
         if (!diffFromUtc) {
             this.diffFromUtcMs = 0;
+            this.initialized = false;
+            if (prevInitialized || prevDiff !== 0) {
+                this.notify();
+            }
             return;
         }
 
-        try {
-            const parts = diffFromUtc.split(':');
-            const sign = parts[0].startsWith('-') ? -1 : 1;
-            const hours = Math.abs(parseInt(parts[0], 10));
-            const minutes = parseInt(parts[1], 10);
-            const seconds = parseInt(parts[2], 10);
-
-            this.diffFromUtcMs = sign * (hours * 3600 + minutes * 60 + seconds) * 1000;
-        } catch (e) {
-            console.error('Failed to parse diffFromUtc:', diffFromUtc, e);
+        const match = /^([+-]?)(\d{1,2}):(\d{2}):(\d{2})$/.exec(diffFromUtc.trim());
+        if (!match) {
+            console.error('Failed to parse diffFromUtc:', diffFromUtc);
             this.diffFromUtcMs = 0;
+            this.initialized = false;
+            if (prevInitialized || prevDiff !== 0) {
+                this.notify();
+            }
+            return;
         }
+
+        const sign = match[1] === '-' ? -1 : 1;
+        const hours = Number.parseInt(match[2], 10);
+        const minutes = Number.parseInt(match[3], 10);
+        const seconds = Number.parseInt(match[4], 10);
+
+        if (Number.isNaN(hours) || Number.isNaN(minutes) || Number.isNaN(seconds)) {
+            console.error('Failed to parse diffFromUtc:', diffFromUtc);
+            this.diffFromUtcMs = 0;
+            this.initialized = false;
+            if (prevInitialized || prevDiff !== 0) {
+                this.notify();
+            }
+            return;
+        }
+
+        const nextDiff = sign * (hours * 3600 + minutes * 60 + seconds) * 1000;
+        this.diffFromUtcMs = nextDiff;
+        this.initialized = true;
+        if (!prevInitialized || prevDiff !== nextDiff) {
+            this.notify();
+        }
+    }
+
+    public isInitialized(): boolean {
+        return this.initialized;
+    }
+
+    public getDiffFromUtcMs(): number {
+        return this.diffFromUtcMs;
+    }
+
+    public subscribe(listener: () => void): () => void {
+        this.listeners.add(listener);
+        return () => {
+            this.listeners.delete(listener);
+        };
+    }
+
+    /**
+     * 获取服务器本地时区偏移后的毫秒时间戳（用于按 UTC 字段读取服务器墙上时间）
+     */
+    public getServerLocalTimestampMs(): number {
+        return Date.now() + this.diffFromUtcMs;
+    }
+
+    /**
+     * 格式化服务器当前日期时间为 YYYY/MM/DD HH:mm:ss（不受浏览器时区与夏令时影响）
+     */
+    public formatServerDateTime(): string {
+        const d = new Date(this.getServerLocalTimestampMs());
+        const pad = (n: number) => n.toString().padStart(2, '0');
+        return (
+            `${d.getUTCFullYear()}/${pad(d.getUTCMonth() + 1)}/${pad(d.getUTCDate())} ` +
+            `${pad(d.getUTCHours())}:${pad(d.getUTCMinutes())}:${pad(d.getUTCSeconds())}`
+        );
     }
 
     /**

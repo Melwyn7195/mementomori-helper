@@ -4,7 +4,7 @@ services:
     build:
       context: .
       dockerfile: MementoMori.Api/Dockerfile
-    image: mementomori-api:latest
+    image: ${MEMENTOMORI_IMAGE:-ghcr.io/melwyn7195/mementomori-helper:latest}
     container_name: mementomori-api
     restart: unless-stopped
     ports:
@@ -22,3 +22,21 @@ services:
       - Jobs__Enabled=true
       - TZ=${TZ:-Asia/Saigon}   # 可在 ../.env 中覆盖 TZ，或直接修改此处
     mem_limit: 1g
+    labels:
+      - "com.centurylinklabs.watchtower.enable=true"
+
+  watchtower:
+    profiles:
+      - autoupdate
+    image: nickfedor/watchtower:latest
+    container_name: mementomori-watchtower
+    restart: unless-stopped
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+    command:
+      - --label-enable
+      - --cleanup
+      - --interval
+      - "300"
+    environment:
+      - TZ=${TZ:-Asia/Saigon}

@@ -36,4 +36,7 @@
   <ItemGroup>
     <EmbeddedResource Include="Autopilot/tierlist.default.json" LogicalName="MementoMori.Api.tierlist.default.json" />
   </ItemGroup>
+  <ItemGroup>
+    <Content Update="wwwroot/**" Watch="false" />
+  </ItemGroup>
 </Project>

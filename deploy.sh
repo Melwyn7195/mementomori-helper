@@ -8,4 +8,4 @@ HOST=${DEPLOY_HOST:-$(cat .deploy-host 2>/dev/null)}
 
 rsync -az --delete --exclude bin --exclude obj --exclude node_modules --exclude /web/dist --exclude /MementoMori.Api/wwwroot --exclude /MementoMori.Api/AssetCache --exclude /MementoMori.Api/Master --exclude '/MementoMori.Api/*.db' --exclude .git \
   global.json MementoMori.Common MementoMori.Ortega MementoMori.Core MementoMori.Api web docker-compose.yml "$HOST:mementomori-v2/src/"
-ssh "$HOST" 'cd mementomori-v2/src && sudo docker build -q -t mementomori-api:latest -f MementoMori.Api/Dockerfile . && sudo docker compose -p mementomori-v2 up -d --force-recreate'
+ssh "$HOST" 'cd mementomori-v2/src && sudo docker build -q -t mementomori-api:latest -f MementoMori.Api/Dockerfile . && sudo MEMENTOMORI_IMAGE=mementomori-api:latest docker compose -p mementomori-v2 up -d --force-recreate'

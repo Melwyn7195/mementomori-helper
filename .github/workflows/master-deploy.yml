@@ -1,0 +1,90 @@
+name: Deploy Master (GHCR & Win64 Dev)
+
+on:
+  push:
+    branches:
+      - master
+    paths-ignore:
+      - "**.md"
+      - "docs/**"
+      - "examples/**"
+      - "dev.ps1"
+      - "updater.ps1"
+      - "updater.sh"
+      - "MementoMori.Reroll/**"
+      - "MementoMori.Reroll.Android/**"
+      - "MementoMori.Android/**"
+      - "MementoMori.Maui/**"
+      - "MementoMori.WebUI/**"
+      - "MementoMori.BlazorShared/**"
+      - "MementoMori.AssetDownloader/**"
+  workflow_dispatch:
+
+concurrency:
+  group: master-deploy
+  cancel-in-progress: true
+
+jobs:
+  publish-ghcr:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-qemu-action@v3
+      - uses: docker/setup-buildx-action@v3
+      - name: Login to GHCR
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Docker meta
+        id: meta
+        uses: docker/metadata-action@v5
+        with:
+          images: |
+            ghcr.io/${{ github.repository }}
+          tags: |
+            type=raw,value=latest
+            type=raw,value=dev
+            type=sha,prefix=sha-
+      - name: Build and push
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: ./MementoMori.Api/Dockerfile
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+  publish-win-dev:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Build win-x64 release
+        run: bash ./build-release.sh win-x64
+      - name: Publish dev release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: dev
+          name: Dev Build (master)
+          prerelease: true
+          make_latest: false
+          files: release/MementoMori-win-x64.zip
+          body: |
+            Automated dev build from commit `${{ github.sha }}`.
+
+            Docker image: `ghcr.io/${{ github.repository }}:dev`

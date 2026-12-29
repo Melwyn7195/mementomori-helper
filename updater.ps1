@@ -1,139 +1,133 @@
-# open powershell with admin and run Set-ExecutionPolicy RemoteSigned
+param(
+    [ValidateSet('dev', 'release')]
+    [string]$Channel = 'dev',
+    [string]$Repository = 'Melwyn7195/mementomori-helper',
+    [string]$InstallDir = $PSScriptRoot,
+    [int]$Port = 5290,
+    [switch]$Force,
+    [switch]$NoStart
+)
 
-$ErrorActionPreference = "Stop"
+$ErrorActionPreference = 'Stop'
+[Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
 
-# 设置GitHub仓库信息
-$repository = "moonheart/mementomori-helper"
-$releaseApiUrl = "https://api.github.com/repos/$repository/releases/latest"
-$downloadUrl = "https://github.com/$repository/releases/download"
+$apiUrl = if ($Channel -eq 'dev') {
+    "https://api.github.com/repos/$Repository/releases/tags/dev"
+} else {
+    "https://api.github.com/repos/$Repository/releases/latest"
+}
 
-# 获取语言环境
-$language = (Get-Culture).Name
+$headers = @{ 'User-Agent' = 'mementomori-helper-updater' }
+Write-Host "Checking $Channel release for $Repository..."
+$release = Invoke-RestMethod -Uri $apiUrl -Headers $headers
 
-# ANSI颜色定义
-$Red = "Red"
-$Green = "Green"
-$Yellow = "Yellow"
+$asset = $release.assets | Where-Object { $_.name -eq 'MementoMori-win-x64.zip' } | Select-Object -First 1
+if (-not $asset) {
+    Write-Error "Asset 'MementoMori-win-x64.zip' was not found in release '$($release.tag_name)'."
+    exit 1
+}
 
-# 消息翻译函数
-function Translate-Message($messageKey, $params = @{}) {
-    $messages = @{
-        "AlreadyLatest" = @{
-            "zh-CN" = "程序已经是最新版本 ($($params.currentVersionStr)). 无需更新。"
-            "zh-TW" = "程式已經是最新版本 ($($params.currentVersionStr)). 無需更新。"
-            "ja-JP" = "プログラムはすでに最新バージョンです ($($params.currentVersionStr))。更新は不要です。"
-            "default" = "The program is already the latest version ($($params.currentVersionStr)). No update is necessary."
-        }
-        "StartUpdate" = @{
-            "zh-CN" = "开始更新..."
-            "zh-TW" = "開始更新..."
-            "ja-JP" = "更新を開始します..."
-            "default" = "Starting update..."
-        }
-        "UpdateSuccess" = @{
-            "zh-CN" = "程序已成功更新到版本 $($params.latestVersionStr)."
-            "zh-TW" = "程式已成功更新到版本 $($params.latestVersionStr)."
-            "ja-JP" = "プログラムはバージョン $($params.latestVersionStr) に正常に更新されました。"
-            "default" = "The program has been successfully updated to version $($params.latestVersionStr)."
-        }
-        "NoLocalVersion" = @{
-            "zh-CN" = "未检测到本地程序版本，可能需要更新。"
-            "zh-TW" = "未檢測到本地程式版本，可能需要更新。"
-            "ja-JP" = "ローカルプログラムバージョンが検出されませんでした。更新が必要かもしれません。"
-            "default" = "No local program version detected, update may be required."
-        }
-        "LatestVersion" = @{
-            "zh-CN" = "最新版本: $($params.latestVersionStr)"
-            "zh-TW" = "最新版本: $($params.latestVersionStr)"
-            "ja-JP" = "最新バージョン: $($params.latestVersionStr)"
-            "default" = "Latest Version: $($params.latestVersionStr)"
-        }
-        "CurrentVersion" = @{
-            "zh-CN" = "当前版本: v$($params.cleanedCurrentVersionStr)"
-            "zh-TW" = "當前版本: v$($params.cleanedCurrentVersionStr)"
-            "ja-JP" = "現在のバージョン: v$($params.cleanedCurrentVersionStr)"
-            "default" = "Current Version: v$($params.cleanedCurrentVersionStr)"
-        }
-    }
+$statePath = Join-Path $InstallDir '.updater-state.json'
+$exePath = Join-Path $InstallDir 'MementoMori.Api.exe'
+$tagName = [string]$release.tag_name
+$assetId = [string]$asset.id
+$assetUpdatedAt = [string]$asset.updated_at
 
-    if ($messages[$messageKey].ContainsKey($language)) 
-    {
-        return $messages[$messageKey][$language]
-    } 
-    else 
-    {
-        return $messages[$messageKey]["default"]
+if (-not $Force -and (Test-Path -LiteralPath $statePath) -and (Test-Path -LiteralPath $exePath)) {
+    try {
+        $state = Get-Content -LiteralPath $statePath -Raw | ConvertFrom-Json
+        if ($state.channel -eq $Channel -and
+            $state.tag -eq $tagName -and
+            [string]$state.assetId -eq $assetId -and
+            [string]$state.assetUpdatedAt -eq $assetUpdatedAt) {
+            Write-Host "Already up to date ($Channel / $tagName)."
+            exit 0
+        }
+    } catch {
+        Write-Warning 'Failed to read .updater-state.json; proceeding with update.'
     }
 }
 
-# 指定程序文件名和下载目录
-$programFileName = "MementoMori.WebUI.exe"
-$downloadDirectory = $PSScriptRoot
+$tempRoot = Join-Path ([System.IO.Path]::GetTempPath()) ('mementomori-updater-' + [System.Guid]::NewGuid().ToString('N'))
+$zipPath = Join-Path $tempRoot 'MementoMori-win-x64.zip'
+$extractDir = Join-Path $tempRoot 'extracted'
 
-# 删除上次的latest.zip和解压的临时目录（如果存在）
-$lastDownloadedZip = Join-Path -Path $downloadDirectory -ChildPath "latest.zip"
-$lastTempDir = Join-Path -Path $downloadDirectory -ChildPath "temp"
+try {
+    New-Item -ItemType Directory -Path $extractDir -Force | Out-Null
+    Write-Host "Downloading $($asset.browser_download_url)..."
+    Invoke-WebRequest -Uri $asset.browser_download_url -OutFile $zipPath -Headers $headers -UseBasicParsing
+    Expand-Archive -LiteralPath $zipPath -DestinationPath $extractDir -Force
 
-if (Test-Path -Path $lastDownloadedZip) 
-{
-    Remove-Item -Path $lastDownloadedZip -Force
-}
+    $nestedDir = Join-Path $extractDir 'MementoMori-win-x64'
+    $sourceDir = $null
+    if (Test-Path -LiteralPath (Join-Path $nestedDir 'MementoMori.Api.exe')) {
+        $sourceDir = $nestedDir
+    } elseif (Test-Path -LiteralPath (Join-Path $extractDir 'MementoMori.Api.exe')) {
+        $sourceDir = $extractDir
+    } else {
+        throw 'MementoMori.Api.exe was not found in the downloaded archive.'
+    }
 
-if (Test-Path -Path $lastTempDir) 
-{
-    Remove-Item -Path $lastTempDir -Force -Recurse
-}
+    $normalizedExe = [System.IO.Path]::GetFullPath($exePath)
+    $running = @(Get-Process -Name 'MementoMori.Api' -ErrorAction SilentlyContinue | Where-Object {
+        try {
+            $_.Path -and ([System.IO.Path]::GetFullPath($_.Path) -ieq $normalizedExe)
+        } catch {
+            $false
+        }
+    })
+    foreach ($proc in $running) {
+        Write-Host "Stopping MementoMori.Api.exe (PID $($proc.Id))..."
+        Stop-Process -Id $proc.Id -Force -ErrorAction SilentlyContinue
+        try {
+            $proc.WaitForExit(5000) | Out-Null
+        } catch {
+        }
+    }
+    if ($running.Count -gt 0) {
+        Start-Sleep -Milliseconds 500
+    }
 
-# 获取最新的发布信息
-$latestRelease = Invoke-RestMethod -Uri $releaseApiUrl
-$latestVersionStr = $latestRelease.tag_name
-Write-Host (Translate-Message "LatestVersion" @{ latestVersionStr = $latestVersionStr }) -ForegroundColor $Yellow
+    $wwwrootDir = Join-Path $InstallDir 'wwwroot'
+    if (Test-Path -LiteralPath $wwwrootDir) {
+        Remove-Item -LiteralPath $wwwrootDir -Recurse -Force
+    }
 
-# 获取本地程序的版本信息
-if (Test-Path -Path (Join-Path -Path $downloadDirectory -ChildPath $programFileName)) 
-{
-    $currentVersionInfo = (Get-ItemProperty -Path (Join-Path -Path $downloadDirectory -ChildPath $programFileName)).VersionInfo
-    $currentVersionStr = $currentVersionInfo.ProductVersion
+    $skipNames = @('appsettings.user.json', 'updater.ps1', '.updater-state.json')
+    Get-ChildItem -LiteralPath $sourceDir -Force | ForEach-Object {
+        $item = $_
+        if ($skipNames -contains $item.Name) {
+            return
+        }
+        if ($item.Name -like '*.db' -or $item.Name -like '*.db-wal' -or $item.Name -like '*.db-shm') {
+            return
+        }
+        $destPath = Join-Path $InstallDir $item.Name
+        if ($item.PSIsContainer) {
+            Copy-Item -LiteralPath $item.FullName -Destination $InstallDir -Recurse -Force
+        } else {
+            Copy-Item -LiteralPath $item.FullName -Destination $destPath -Force
+        }
+    }
 
-    $cleanedCurrentVersionStr = $currentVersionStr.Split('+')[0]
-
-    Write-Host (Translate-Message "CurrentVersion" @{ cleanedCurrentVersionStr = $cleanedCurrentVersionStr }) -ForegroundColor $Yellow
-
-    if ([Version]$cleanedCurrentVersionStr -ge [Version]$latestVersionStr.TrimStart("v")) 
-    {
-        Write-Host (Translate-Message "AlreadyLatest" @{ currentVersionStr = "v$cleanedCurrentVersionStr" }) -ForegroundColor $Green
-        exit 0
+    $newState = [ordered]@{
+        channel = $Channel
+        tag = $tagName
+        assetId = $assetId
+        assetUpdatedAt = $assetUpdatedAt
+        updatedAt = (Get-Date).ToString('o')
+    }
+    $newState | ConvertTo-Json | Set-Content -LiteralPath $statePath -Encoding ASCII
+    Write-Host "Updated successfully to $Channel ($tagName)."
+} finally {
+    if (Test-Path -LiteralPath $tempRoot) {
+        Remove-Item -LiteralPath $tempRoot -Recurse -Force -ErrorAction SilentlyContinue
     }
 }
-else 
-{
-    Write-Host (Translate-Message "NoLocalVersion") -ForegroundColor $Red
+
+if (-not $NoStart) {
+    $env:ASPNETCORE_URLS = "http://localhost:$Port"
+    $env:Game__AutoRequestDelay = '500'
+    Write-Host "Starting MementoMori.Api.exe on http://localhost:$Port..."
+    Start-Process -FilePath $exePath -WorkingDirectory $InstallDir | Out-Null
 }
-
-Write-Host (Translate-Message "StartUpdate") -ForegroundColor $Green
-
-# 下载最新版本的压缩包
-$zipName = "publish-win-x64.zip"
-$downloadLink = "$downloadUrl/$latestVersionStr/$zipName"
-
-$downloadPath = Join-Path -Path $downloadDirectory -ChildPath "latest.zip"
-Invoke-WebRequest -Uri $downloadLink -OutFile $downloadPath
-
-# 解压缩文件到临时文件夹
-$tempDir = Join-Path -Path $downloadDirectory -ChildPath "temp"
-Expand-Archive -Path $downloadPath -DestinationPath $tempDir -Force
-
-# 停止当前运行的程序
-Stop-Process -Name "MementoMori.WebUI" -ErrorAction SilentlyContinue
-
-# 复制解压后的文件到程序文件夹
-Copy-Item -Path (Join-Path -Path $tempDir -ChildPath "publish-win-x64\*") -Destination $downloadDirectory -Recurse -Force
-
-# 删去临时文件夹与下载的包
-Remove-Item -Path $tempDir -Recurse -Force
-Remove-Item -Path $downloadPath -Force
-
-# 启动新程序
-Start-Process -FilePath (Join-Path -Path $downloadDirectory -ChildPath $programFileName)
-
-Write-Host (Translate-Message "UpdateSuccess" @{ latestVersionStr = $latestVersionStr }) -ForegroundColor $Green

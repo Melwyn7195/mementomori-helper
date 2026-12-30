@@ -15,6 +15,40 @@ public partial class JobsController : ControllerBase
     private readonly JobManagerService _jobManager;
     private readonly PlayerSettingService _settingService;
     private readonly GameActionService _gameActionService;
+    private readonly AutomationExecutionTracker _executionTracker;
+
+    /// <summary>
+    /// 获取账户当前正在运行的自动化任务
+    /// </summary>
+    [HttpGet("{userId}/running")]
+    public ActionResult<List<RunningAutomationDto>> GetRunning(long userId)
+    {
+        return Ok(_executionTracker.GetRunning(userId));
+    }
+
+    /// <summary>
+    /// 停止指定的正在运行的自动化任务
+    /// </summary>
+    [HttpPost("{userId}/stop/{executionId}")]
+    public ActionResult StopExecution(long userId, string executionId)
+    {
+        if (!_executionTracker.RequestStop(userId, executionId))
+        {
+            return NotFound(new { Message = "No running automation found" });
+        }
+
+        return Ok(new { Stopped = true });
+    }
+
+    /// <summary>
+    /// 停止指定账户所有正在运行的自动化任务
+    /// </summary>
+    [HttpPost("{userId}/stop")]
+    public ActionResult StopAll(long userId)
+    {
+        var count = _executionTracker.RequestStopAll(userId);
+        return Ok(new { StoppedCount = count });
+    }
 
     /// <summary>
     /// 获取账户的所有任务状态
@@ -77,8 +111,16 @@ public partial class JobsController : ControllerBase
     /// 立即执行一个动作 (例如 CharacterStoryReward), 等它跑完再返回
     /// </summary>
     [HttpPost("{userId}/action/{actionKey}")]
-    public async Task<ActionResult> RunAction(long userId, string actionKey) =>
-        await _gameActionService.ExecuteSingleActionAsync(userId, actionKey) ? Ok() : NotFound($"unknown action {actionKey}");
+    public async Task<ActionResult> RunAction(long userId, string actionKey)
+    {
+        var result = await _gameActionService.ExecuteSingleActionAsync(userId, actionKey);
+        return result switch
+        {
+            SingleActionResult.NotFound => NotFound($"unknown action {actionKey}"),
+            SingleActionResult.Stopped => Ok(new { Stopped = true }),
+            _ => Ok(new { Stopped = false })
+        };
+    }
 
     /// <summary>
     /// 立即触发某个任务

@@ -33,8 +33,11 @@ public partial class AutoBuildTeamHandler : IGameActionHandler
     private readonly JobLogger _log;
     public string ActionName => "Build best team";
 
-    public async Task ExecuteAsync(AccountContext context)
+    public Task ExecuteAsync(AccountContext context) => ExecuteAsync(context, CancellationToken.None);
+
+    public async Task ExecuteAsync(AccountContext context, CancellationToken cancellationToken)
     {
+        cancellationToken.ThrowIfCancellationRequested();
         var nm = context.NetworkManager;
         var userId = context.AccountInfo.UserId;
         var team = _tiers.GetRecommendedTeam(nm.UserSyncData);
@@ -43,6 +46,7 @@ public partial class AutoBuildTeamHandler : IGameActionHandler
         var before = nm.UserSyncData.GetMainTeam().Select(c => c.Guid).ToHashSet();
         foreach (var deck in Decks)
         {
+            cancellationToken.ThrowIfCancellationRequested();
             var existing = nm.UserSyncData.UserDeckDtoInfos?.FirstOrDefault(d => d.DeckUseContentType == deck);
             if (existing != null && existing.GetUserCharacterGuids().ToHashSet().SetEquals(guids)) continue;
             try
@@ -79,8 +83,11 @@ public partial class SmartRankUpHandler : IGameActionHandler
 
     private static bool IsSpecialElement(long characterId) => CharacterTable.GetById(characterId)?.ElementType is ElementType.Light or ElementType.Dark;
 
-    public async Task ExecuteAsync(AccountContext context)
+    public Task ExecuteAsync(AccountContext context) => ExecuteAsync(context, CancellationToken.None);
+
+    public async Task ExecuteAsync(AccountContext context, CancellationToken cancellationToken)
     {
+        cancellationToken.ThrowIfCancellationRequested();
         var nm = context.NetworkManager;
         var userId = context.AccountInfo.UserId;
         var config = await _settings.GetSettingAsync<AutopilotConfig>(userId, AutopilotJob.SettingKey) ?? new();
@@ -88,6 +95,7 @@ public partial class SmartRankUpHandler : IGameActionHandler
         var done = 0;
         for (var pass = 0; pass < 40; pass++)
         {
+            cancellationToken.ThrowIfCancellationRequested();
             var data = nm.UserSyncData;
             var chars = data.UserCharacterDtoInfos;
             var protectedGuids = _tiers.GetRecommendedTeam(data).Concat(_tiers.GetWantedTeam(data)).Concat(data.GetMainTeam()).Select(c => c.Guid)
@@ -220,14 +228,18 @@ public partial class AutoPullGachaHandler : IGameActionHandler
     private readonly JobLogger _log;
     public string ActionName => "Pull gacha";
 
-    public async Task ExecuteAsync(AccountContext context)
+    public Task ExecuteAsync(AccountContext context) => ExecuteAsync(context, CancellationToken.None);
+
+    public async Task ExecuteAsync(AccountContext context, CancellationToken cancellationToken)
     {
+        cancellationToken.ThrowIfCancellationRequested();
         var nm = context.NetworkManager;
         var userId = context.AccountInfo.UserId;
         var config = await _settings.GetSettingAsync<AutopilotConfig>(userId, AutopilotJob.SettingKey) ?? new();
         var closed = new HashSet<long>(); // 没开的卡池 (GachaNotOpen) 跳过, 换下一个
         for (var round = 0; round < 20; round++)
         {
+            cancellationToken.ThrowIfCancellationRequested();
             var advice = (await _advisor.EvaluateAsync(nm, config))
                 .Where(a => !closed.Contains(a.TicketButtonId ?? -1) && !closed.Contains(a.DiamondButtonId ?? -1)).ToList();
             var diamonds = nm.UserSyncData.GetUserItemCount(ItemType.CurrencyFree);
@@ -261,7 +273,7 @@ public partial class AutoPullGachaHandler : IGameActionHandler
                 break;
             }
 
-            await Task.Delay(1000);
+            await Task.Delay(1000, cancellationToken);
         }
     }
 }

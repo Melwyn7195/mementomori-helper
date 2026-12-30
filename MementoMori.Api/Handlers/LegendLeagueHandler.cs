@@ -25,8 +25,11 @@ public partial class LegendLeagueHandler : IGameActionHandler
 
     public string ActionName => Text.T("ActionLegendLeague");
 
-    public async Task ExecuteAsync(AccountContext context)
+    public Task ExecuteAsync(AccountContext context) => ExecuteAsync(context, CancellationToken.None);
+
+    public async Task ExecuteAsync(AccountContext context, CancellationToken cancellationToken)
     {
+        cancellationToken.ThrowIfCancellationRequested();
         var userId = context.AccountInfo.UserId;
         var nm = context.NetworkManager;
 
@@ -43,6 +46,7 @@ public partial class LegendLeagueHandler : IGameActionHandler
 
         while (count-- > 0)
         {
+            cancellationToken.ThrowIfCancellationRequested();
             if (legendLeague.MaxBattles > 0 && battlesStarted >= legendLeague.MaxBattles)
             {
                 break;
@@ -100,7 +104,11 @@ public partial class LegendLeagueHandler : IGameActionHandler
                 await _jobLogger.LogAsync(userId, Text.T("LegendBattleResult", rivalName, (isWin ? Text.T("CommonVictory") : Text.T("CommonDefeat")), startResp.GetPoint));
                 
                 // 稍微延迟
-                await Task.Delay(Random.Shared.Next(1000, 3000));
+                await Task.Delay(Random.Shared.Next(1000, 3000), cancellationToken);
+            }
+            catch (OperationCanceledException)
+            {
+                throw;
             }
             catch (Exception ex)
             {

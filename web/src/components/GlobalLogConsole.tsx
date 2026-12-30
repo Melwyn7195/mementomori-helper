@@ -5,6 +5,8 @@ import { Badge } from '@/components/ui/badge';
 import { Terminal, X, Minus, Maximize2, Trash2 } from 'lucide-react';
 import { useLogStore } from '@/store/logStore';
 import { useAccountStore } from '@/store/accountStore';
+import { useAutomationStore } from '@/store/automationStore';
+import { type RunningAutomationDto } from '@/api/jobs-service';
 import * as signalR from '@microsoft/signalr';
 import { cn } from '@/lib/utils';
 import { useTranslation } from '@/hooks/useTranslation';
@@ -23,6 +25,9 @@ export function GlobalLogConsole() {
     } = useLogStore();
 
     const currentAccountId = useAccountStore((state) => state.currentAccountId);
+    const setAutomationAccount = useAutomationStore((state) => state.setAccount);
+    const setRunningAutomations = useAutomationStore((state) => state.setRunning);
+    const refreshRunningAutomations = useAutomationStore((state) => state.refresh);
     const scrollRef = useRef<HTMLDivElement>(null);
     const connectionRef = useRef<signalR.HubConnection | null>(null);
     const userClosedRef = useRef(false);
@@ -41,10 +46,13 @@ export function GlobalLogConsole() {
 
     // SignalR 连接
     useEffect(() => {
+        setAutomationAccount(currentAccountId);
         if (!currentAccountId) {
             setIsConnected(false);
             return;
         }
+
+        void refreshRunningAutomations(currentAccountId);
 
         const connection = new signalR.HubConnectionBuilder()
             .withUrl(`${API_BASE}/hubs/jobs?userId=${currentAccountId}`)
@@ -55,6 +63,23 @@ export function GlobalLogConsole() {
 
         connection.on('ReceiveLog', (log) => {
             addLog(log);
+        });
+
+        connection.on('ReceiveRunningAutomations', (items: RunningAutomationDto[]) => {
+            setRunningAutomations(currentAccountId, items);
+        });
+
+        connection.onreconnecting(() => {
+            setIsConnected(false);
+        });
+
+        connection.onreconnected(() => {
+            setIsConnected(true);
+            void refreshRunningAutomations(currentAccountId);
+        });
+
+        connection.onclose(() => {
+            setIsConnected(false);
         });
 
         const start = async () => {
@@ -73,7 +98,16 @@ export function GlobalLogConsole() {
         return () => {
             connection.stop();
         };
-    }, [currentAccountId, addLog, setIsConnected]);
+    }, [currentAccountId, addLog, setIsConnected, setAutomationAccount, setRunningAutomations, refreshRunningAutomations]);
+
+    // Light fallback poll only when SignalR is disconnected
+    useEffect(() => {
+        if (!currentAccountId || isConnected) return;
+        const id = setInterval(() => {
+            void refreshRunningAutomations(currentAccountId);
+        }, 10000);
+        return () => clearInterval(id);
+    }, [currentAccountId, isConnected, refreshRunningAutomations]);
 
     // 自动滚动到底部
     useEffect(() => {

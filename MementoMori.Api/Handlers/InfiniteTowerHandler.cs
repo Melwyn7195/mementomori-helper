@@ -32,8 +32,11 @@ public partial class InfiniteTowerHandler : IGameActionHandler
     }
 
 
-    public async Task ExecuteAsync(AccountContext context)
+    public Task ExecuteAsync(AccountContext context) => ExecuteAsync(context, CancellationToken.None);
+
+    public async Task ExecuteAsync(AccountContext context, CancellationToken cancellationToken)
     {
+        cancellationToken.ThrowIfCancellationRequested();
         var userId = context.AccountInfo.UserId;
         var nm = context.NetworkManager;
 
@@ -67,6 +70,7 @@ public partial class InfiniteTowerHandler : IGameActionHandler
             {
                 for (var i = 0; i < maxAttempts; i++)
                 {
+                    cancellationToken.ThrowIfCancellationRequested();
                     var diamonds = nm.UserSyncData.GetUserItemCount(ItemType.CurrencyFree, isAnyCurrency: true);
                     await nm.SendRequest<TowerBattleQuickRequest, TowerBattleQuickResponse>(
                         new TowerBattleQuickRequest
@@ -82,7 +86,7 @@ public partial class InfiniteTowerHandler : IGameActionHandler
                         break;
                     }
                     await _jobLogger.LogAsync(userId, Text.T("TowerInfiniteQuickDone"));
-                    if (i < maxAttempts - 1) await Task.Delay(300);
+                    if (i < maxAttempts - 1) await Task.Delay(300, cancellationToken);
                 }
             }
             else
@@ -90,6 +94,7 @@ public partial class InfiniteTowerHandler : IGameActionHandler
                 // 非快速模式，向服务器请求战斗直至剩余次数用尽
                 for (var i = 0; i < maxAttempts; i++)
                 {
+                    cancellationToken.ThrowIfCancellationRequested();
                     await nm.SendRequest<StartRequest, StartResponse>(
                         new StartRequest
                         {
@@ -99,6 +104,10 @@ public partial class InfiniteTowerHandler : IGameActionHandler
                 }
                 await _jobLogger.LogAsync(userId, Text.T("TowerInfiniteNormalDone"));
             }
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
         }
         catch (NetworkManager.ApiErrorException ex) when (ex.Message.Contains("NotEnoughChallengeCount"))
         {

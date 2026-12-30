@@ -33,8 +33,11 @@ public partial class DungeonBattleHandler : IGameActionHandler
 
     public string ActionName => Text.T("ActionDungeonBattle");
 
-    public async Task ExecuteAsync(AccountContext context)
+    public Task ExecuteAsync(AccountContext context) => ExecuteAsync(context, CancellationToken.None);
+
+    public async Task ExecuteAsync(AccountContext context, CancellationToken cancellationToken)
     {
+        cancellationToken.ThrowIfCancellationRequested();
         var userId = context.AccountInfo.UserId;
         var nm = context.NetworkManager;
 
@@ -68,6 +71,7 @@ public partial class DungeonBattleHandler : IGameActionHandler
 
             for (var step = 0; step < MaxSteps; step++)
             {
+                cancellationToken.ThrowIfCancellationRequested();
                 info = await GetInfo(nm);
                 if (info.UserDungeonDtoInfo.IsDoneRewardClearLayer(3))
                 {
@@ -82,6 +86,7 @@ public partial class DungeonBattleHandler : IGameActionHandler
                 // Rewards of battle grids (event items) for path scoring; fetched once per grid.
                 foreach (var g in layer.DungeonGrids)
                 {
+                    cancellationToken.ThrowIfCancellationRequested();
                     if (gridData.ContainsKey(g.DungeonGridGuid) || !gridMbs[g.DungeonGridGuid].IsBattleType()) continue;
                     gridData[g.DungeonGridGuid] = await nm.SendRequest<GetBattleGridDataRequest, GetBattleGridDataResponse>(
                         new GetBattleGridDataRequest { CurrentTermId = info.CurrentTermId, DungeonGridGuid = g.DungeonGridGuid });
@@ -160,6 +165,10 @@ public partial class DungeonBattleHandler : IGameActionHandler
             }
 
             await _jobLogger.LogAsync(userId, Text.T("DungeonDone"));
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
         }
         catch (Exception ex)
         {

@@ -30,42 +30,69 @@ public abstract class AccountJobBase : IJob
         }
 
         var jobLogger = ServiceProvider.GetRequiredService<JobLogger>();
+        var tracker = ServiceProvider.GetRequiredService<AutomationExecutionTracker>();
+
+        var jobType = GetType().Name;
+        var displayName = !string.IsNullOrWhiteSpace(context.JobDetail.Description)
+            ? context.JobDetail.Description
+            : jobType;
+        var source = jobType == nameof(Autopilot.AutopilotJob)
+            ? "Autopilot"
+            : (context.Trigger.Key.Name.Contains("trigger") ? "Scheduled" : "Manual");
+
+        using var run = tracker.BeginExecution(userId, jobType, displayName, source, context.CancellationToken);
 
         try
         {
             // 1. 获取账户上下文
             var accountContext = await AccountManager.GetOrCreateAsync(userId);
+            run.Token.ThrowIfCancellationRequested();
 
             // 2. 随机抖动 (Jitter) - 仅针对定时触发的任务，手动触发的可以不抖动
             if (context.Trigger.Key.Name.Contains("trigger"))
             {
-                await RandomJitterAsync(userId, jobLogger);
+                await RandomJitterAsync(userId, jobLogger, tracker, run);
             }
 
             // 3. 确保已登录（如果没有有效 Session 则尝试静默登录）
-            await EnsureLoggedInAsync(accountContext, jobLogger);
+            await EnsureLoggedInAsync(accountContext, jobLogger, tracker, run);
 
             // 4. 执行业务逻辑
             await ExecuteAsync(context, accountContext);
         }
+        catch (OperationCanceledException)
+        {
+            Logger.LogInformation("Job {JobType} for user {UserId} stopped.", jobType, userId);
+            await jobLogger.LogAsync(userId, $"{displayName} stopped.", "Warning");
+        }
         catch (Exception ex)
         {
-            Logger.LogError(ex, "Error executing job {JobType} for user {UserId}", GetType().Name, userId);
+            Logger.LogError(ex, "Error executing job {JobType} for user {UserId}", jobType, userId);
             await jobLogger.LogAsync(userId, Text.T("JobExecutionError", ex.Message), "Error");
         }
     }
 
-    protected virtual async Task RandomJitterAsync(long userId, JobLogger jobLogger)
+    protected virtual async Task RandomJitterAsync(
+        long userId,
+        JobLogger jobLogger,
+        AutomationExecutionTracker tracker,
+        AutomationExecutionTracker.TrackedExecution run)
     {
         var random = new Random();
         var delaySeconds = random.Next(5, 31); // 5-30秒随机，避免并发峰值
         Logger.LogInformation("Job {JobType} for user {UserId} will start after jitter delay of {Delay}s", GetType().Name, userId, delaySeconds);
-        // await jobLogger.LogAsync(userId, $"等待执行抖动 ({delaySeconds}s)...");
-        await Task.Delay(TimeSpan.FromSeconds(delaySeconds));
+        tracker.UpdateStep(run.ExecutionId, userId, null, $"Waiting before start ({delaySeconds}s)...");
+        await Task.Delay(TimeSpan.FromSeconds(delaySeconds), run.Token);
     }
 
-    protected virtual async Task EnsureLoggedInAsync(AccountContext accountContext, JobLogger jobLogger)
+    protected virtual async Task EnsureLoggedInAsync(
+        AccountContext accountContext,
+        JobLogger jobLogger,
+        AutomationExecutionTracker tracker,
+        AutomationExecutionTracker.TrackedExecution run)
     {
+        run.Token.ThrowIfCancellationRequested();
+
         // TODO: 完善 Session 有效性检查。目前仅检查内存状态
         if (accountContext.AccountInfo.IsLoggedIn)
         {
@@ -74,12 +101,14 @@ public abstract class AccountJobBase : IJob
 
         var userId = accountContext.AccountInfo.UserId;
         Logger.LogInformation("Job {JobType} for user {UserId} triggered auto-login", GetType().Name, userId);
+        tracker.UpdateStep(run.ExecutionId, userId, null, "Logging in...");
         await jobLogger.LogAsync(userId, Text.T("JobLoginExpiredRelogin"));
 
         using var scope = ServiceProvider.CreateScope();
         var accountService = scope.ServiceProvider.GetRequiredService<AccountService>();
         
         var loginResp = await accountService.LoginAsync(userId, accountContext.AccountInfo.ClientKey);
+        run.Token.ThrowIfCancellationRequested();
         
         if (!loginResp.Success)
         {

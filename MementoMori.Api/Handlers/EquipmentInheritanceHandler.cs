@@ -24,8 +24,11 @@ public abstract class EquipmentInheritanceHandlerBase : IGameActionHandler
 
     public abstract string ActionName { get; }
 
-    public async Task ExecuteAsync(AccountContext context)
+    public Task ExecuteAsync(AccountContext context) => ExecuteAsync(context, CancellationToken.None);
+
+    public async Task ExecuteAsync(AccountContext context, CancellationToken cancellationToken)
     {
+        cancellationToken.ThrowIfCancellationRequested();
         var userId = context.AccountInfo.UserId;
         var nm = context.NetworkManager;
         try
@@ -42,11 +45,13 @@ public abstract class EquipmentInheritanceHandlerBase : IGameActionHandler
             var done = 0;
             foreach (var slot in sources.GroupBy(d => Masters.EquipmentTable.GetById(d.EquipmentId).SlotType))
             {
+                cancellationToken.ThrowIfCancellationRequested();
                 var missing = slot.Count() - Targets(nm, slot.Key).Count();
                 if (missing > 0) await UnsealDGearAsync(nm, slot.Key, missing);
 
                 foreach (var source in slot)
                 {
+                    cancellationToken.ThrowIfCancellationRequested();
                     var target = Targets(nm, slot.Key).FirstOrDefault();
                     if (target == null)
                     {
@@ -63,6 +68,10 @@ public abstract class EquipmentInheritanceHandlerBase : IGameActionHandler
             }
 
             await JobLogger.LogAsync(userId, Text.T("InheritFinished", ActionName, done));
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
         }
         catch (Exception ex)
         {

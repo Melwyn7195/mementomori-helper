@@ -22,8 +22,11 @@ public partial class GuildTowerHandler : IGameActionHandler
 
     public string ActionName => Text.T("ActionGuildTower");
 
-    public async Task ExecuteAsync(AccountContext context)
+    public Task ExecuteAsync(AccountContext context) => ExecuteAsync(context, CancellationToken.None);
+
+    public async Task ExecuteAsync(AccountContext context, CancellationToken cancellationToken)
     {
+        cancellationToken.ThrowIfCancellationRequested();
         var userId = context.AccountInfo.UserId;
         var nm = context.NetworkManager;
         var timeManager = context.TimeManager;
@@ -88,6 +91,7 @@ public partial class GuildTowerHandler : IGameActionHandler
                 var winCount = 0;
                 while (guildTowerInfo.TodayWinCount < 3)
                 {
+                    cancellationToken.ThrowIfCancellationRequested();
                     var nextFloor = Masters.GuildTowerFloorTable.GetById(guildTowerInfo.CurrentFloorMBId);
                     if (nextFloor == null) break;
 
@@ -125,6 +129,7 @@ public partial class GuildTowerHandler : IGameActionHandler
 
                         for (var j = 0; j < retryCount; j++)
                         {
+                            cancellationToken.ThrowIfCancellationRequested();
                             try
                             {
                                 var battleResponse = await nm.SendRequest<BattleRequest, BattleResponse>(
@@ -146,6 +151,10 @@ public partial class GuildTowerHandler : IGameActionHandler
                             {
                                 isWin = true;
                                 break;
+                            }
+                            catch (OperationCanceledException)
+                            {
+                                throw;
                             }
                             catch
                             {
@@ -185,6 +194,10 @@ public partial class GuildTowerHandler : IGameActionHandler
             }
 
             await _jobLogger.LogAsync(userId, Text.T("GuildTowerDone"));
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
         }
         catch (Exception ex)
         {

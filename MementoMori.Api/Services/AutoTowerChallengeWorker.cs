@@ -193,6 +193,10 @@ public class AutoTowerChallengeWorker
 
             log(Text.T("TowerAutoSummary", towerTypeName, totalCount, winCount));
         }
+        catch (OperationCanceledException)
+        {
+            log(Text.T("JobTaskCancelled"));
+        }
         catch (Exception ex)
         {
             _logger.LogError(ex, "Error in AutoTowerChallengeWorker for user {UserId}", userId);

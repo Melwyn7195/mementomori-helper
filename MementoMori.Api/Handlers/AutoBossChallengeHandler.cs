@@ -20,8 +20,11 @@ public partial class AutoBossChallengeHandler : IGameActionHandler
 
     public string ActionName => Text.T("ActionAutoBossChallenge");
 
-    public async Task ExecuteAsync(AccountContext context)
+    public Task ExecuteAsync(AccountContext context) => ExecuteAsync(context, CancellationToken.None);
+
+    public async Task ExecuteAsync(AccountContext context, CancellationToken cancellationToken)
     {
+        cancellationToken.ThrowIfCancellationRequested();
         var userId = context.AccountInfo.UserId;
         var nm = context.NetworkManager;
 
@@ -50,6 +53,7 @@ public partial class AutoBossChallengeHandler : IGameActionHandler
             // 持续挑战直到失败或达到目标
             while (true)
             {
+                cancellationToken.ThrowIfCancellationRequested();
                 try
                 {
                     var targetQuestId = nm.UserSyncData.UserBattleBossDtoInfo.BossClearMaxQuestId + 1;
@@ -97,7 +101,11 @@ public partial class AutoBossChallengeHandler : IGameActionHandler
                     }
 
                     // 延迟一下避免请求过快
-                    await Task.Delay(1000);
+                    await Task.Delay(1000, cancellationToken);
+                }
+                catch (OperationCanceledException)
+                {
+                    throw;
                 }
                 catch (Exception ex)
                 {
@@ -113,6 +121,10 @@ public partial class AutoBossChallengeHandler : IGameActionHandler
             }
 
             await _jobLogger.LogAsync(userId, Text.T("BossAutoSummary", totalCount, winCount));
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
         }
         catch (Exception ex)
         {

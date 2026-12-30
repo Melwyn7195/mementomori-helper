@@ -24,8 +24,11 @@ public partial class ArenaPvpHandler : IGameActionHandler
 
     public string ActionName => Text.T("ActionArenaPvp");
 
-    public async Task ExecuteAsync(AccountContext context)
+    public Task ExecuteAsync(AccountContext context) => ExecuteAsync(context, CancellationToken.None);
+
+    public async Task ExecuteAsync(AccountContext context, CancellationToken cancellationToken)
     {
+        cancellationToken.ThrowIfCancellationRequested();
         var userId = context.AccountInfo.UserId;
         var nm = context.NetworkManager;
 
@@ -40,6 +43,7 @@ public partial class ArenaPvpHandler : IGameActionHandler
         int battlesStarted = 0;
         while (count-- > 0)
         {
+            cancellationToken.ThrowIfCancellationRequested();
             if (battleLeague.MaxBattles > 0 && battlesStarted >= battleLeague.MaxBattles)
             {
                 break;
@@ -93,7 +97,11 @@ public partial class ArenaPvpHandler : IGameActionHandler
                 await _jobLogger.LogAsync(userId, Text.T("ArenaBattleResult", rivalName, target.rank, (isWin ? Text.T("CommonVictory") : Text.T("CommonDefeat"))));
                 
                 // 延迟
-                await Task.Delay(Random.Shared.Next(1000, 3000));
+                await Task.Delay(Random.Shared.Next(1000, 3000), cancellationToken);
+            }
+            catch (OperationCanceledException)
+            {
+                throw;
             }
             catch (Exception ex)
             {

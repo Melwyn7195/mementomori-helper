@@ -28,8 +28,11 @@ public partial class AutoClimbQuestHandler : IGameActionHandler
     private readonly JobLogger _log;
     public string ActionName => "Climb main quest";
 
-    public async Task ExecuteAsync(AccountContext context)
+    public Task ExecuteAsync(AccountContext context) => ExecuteAsync(context, CancellationToken.None);
+
+    public async Task ExecuteAsync(AccountContext context, CancellationToken cancellationToken)
     {
+        cancellationToken.ThrowIfCancellationRequested();
         var nm = context.NetworkManager;
         var userId = context.AccountInfo.UserId;
         int fights = 0, losses = 0, wins = 0;
@@ -39,47 +42,57 @@ public partial class AutoClimbQuestHandler : IGameActionHandler
         var upload = (await _settings.GetSettingAsync<AutopilotConfig>(userId, AutopilotJob.SettingKey) ?? new()).UploadClears;
         var uploadKey = upload ? await _tamamo.GetKeyAsync(userId) : null;
         await nm.SendRequest<MapInfoRequest, MapInfoResponse>(new MapInfoRequest {IsUpdateOtherPlayerInfo = true});
-        while (fights < Climb.MaxFights && losses < Climb.MaxLosses)
+        try
         {
-            var questId = nm.UserSyncData.UserBattleBossDtoInfo.BossClearMaxQuestId + 1;
-            if (QuestTable.GetById(questId) == null) break; // 通关了
-            try
+            while (fights < Climb.MaxFights && losses < Climb.MaxLosses)
             {
-                await nm.SendRequest<GetQuestInfoRequest, GetQuestInfoResponse>(new GetQuestInfoRequest {TargetQuestId = questId});
-                var resp = await nm.SendRequest<BossRequest, BossResponse>(new BossRequest {QuestId = questId});
-                fights++;
-                var win = resp.BattleResult.SimulationResult.BattleEndInfo.IsWinAttacker();
-                await _log.LogAsync(userId, $"Quest {Q(questId)}: {(win ? "WIN" : "LOSE")}");
-                await _battleLog.TrySaveBattleLogAsync(userId, "battle/boss", resp);
-                if (win)
+                cancellationToken.ThrowIfCancellationRequested();
+                var questId = nm.UserSyncData.UserBattleBossDtoInfo.BossClearMaxQuestId + 1;
+                if (QuestTable.GetById(questId) == null) break; // 通关了
+                try
                 {
-                    losses = 0;
-                    wins++;
-                    if (upload)
+                    await nm.SendRequest<GetQuestInfoRequest, GetQuestInfoResponse>(new GetQuestInfoRequest {TargetQuestId = questId});
+                    var resp = await nm.SendRequest<BossRequest, BossResponse>(new BossRequest {QuestId = questId});
+                    fights++;
+                    var win = resp.BattleResult.SimulationResult.BattleEndInfo.IsWinAttacker();
+                    await _log.LogAsync(userId, $"Quest {Q(questId)}: {(win ? "WIN" : "LOSE")}");
+                    await _battleLog.TrySaveBattleLogAsync(userId, "battle/boss", resp);
+                    if (win)
                     {
-                        try { await _tamamo.UploadQuestClearAsync(uploadKey, nm.UserSyncData, context.AccountInfo.CurrentWorldId ?? 0, questId, resp.BattleResult.SimulationResult); }
-                        catch (Exception e) { await _log.LogAsync(userId, $"Tamamo upload {Q(questId)}: {e.Message}", "Warning"); }
+                        losses = 0;
+                        wins++;
+                        if (upload)
+                        {
+                            try { await _tamamo.UploadQuestClearAsync(uploadKey, nm.UserSyncData, context.AccountInfo.CurrentWorldId ?? 0, questId, resp.BattleResult.SimulationResult); }
+                            catch (Exception e) { await _log.LogAsync(userId, $"Tamamo upload {Q(questId)}: {e.Message}", "Warning"); }
+                        }
+                        await nm.SendRequest<MapInfoRequest, MapInfoResponse>(new MapInfoRequest {IsUpdateOtherPlayerInfo = true});
+                        try { await nm.SendRequest<NextQuestRequest, NextQuestResponse>(new NextQuestRequest()); }
+                        catch (NetworkManager.ApiErrorException) { /* 没有下一关可移动时会报错 */ }
                     }
-                    await nm.SendRequest<MapInfoRequest, MapInfoResponse>(new MapInfoRequest {IsUpdateOtherPlayerInfo = true});
-                    try { await nm.SendRequest<NextQuestRequest, NextQuestResponse>(new NextQuestRequest()); }
-                    catch (NetworkManager.ApiErrorException) { /* 没有下一关可移动时会报错 */ }
+                    else losses++;
                 }
-                else losses++;
-            }
-            catch (Exception e)
-            {
-                await _log.LogAsync(userId, $"Quest {Q(questId)}: {e.Message}", "Warning");
-                break;
-            }
+                catch (OperationCanceledException)
+                {
+                    throw;
+                }
+                catch (Exception e)
+                {
+                    await _log.LogAsync(userId, $"Quest {Q(questId)}: {e.Message}", "Warning");
+                    break;
+                }
 
-            await Task.Delay(Climb.FightDelay);
+                await Task.Delay(Climb.FightDelay, cancellationToken);
+            }
         }
-
-        var endQuest = nm.UserSyncData.UserBattleBossDtoInfo.BossClearMaxQuestId;
-        if (endQuest > startQuest)
-            await _tracker.TrackAsync(userId, GrowthKind.Quest, $"Main quest {Q(startQuest)} → {Q(endQuest)} ({wins} wins, {fights - wins} losses)");
-        else if (losses >= Climb.MaxLosses)
-            await _tracker.TrackAsync(userId, GrowthKind.Info, $"Stuck at quest {Q(endQuest + 1)} — lost {losses}x, will retry after next growth");
+        finally
+        {
+            var endQuest = nm.UserSyncData.UserBattleBossDtoInfo.BossClearMaxQuestId;
+            if (endQuest > startQuest)
+                await _tracker.TrackAsync(userId, GrowthKind.Quest, $"Main quest {Q(startQuest)} → {Q(endQuest)} ({wins} wins, {fights - wins} losses)");
+            else if (losses >= Climb.MaxLosses)
+                await _tracker.TrackAsync(userId, GrowthKind.Info, $"Stuck at quest {Q(endQuest + 1)} — lost {losses}x, will retry after next growth");
+        }
     }
 }
 
@@ -95,49 +108,63 @@ public partial class AutoClimbTowerHandler : IGameActionHandler
     private readonly JobLogger _log;
     public string ActionName => "Climb towers";
 
-    public async Task ExecuteAsync(AccountContext context)
+    public Task ExecuteAsync(AccountContext context) => ExecuteAsync(context, CancellationToken.None);
+
+    public async Task ExecuteAsync(AccountContext context, CancellationToken cancellationToken)
     {
+        cancellationToken.ThrowIfCancellationRequested();
         var nm = context.NetworkManager;
         var userId = context.AccountInfo.UserId;
         var types = (nm.UserSyncData.UserTowerBattleDtoInfos ?? new()).Select(t => t.TowerType).OrderBy(t => t != TowerType.Infinite).ToList();
         var elementLocked = false;
         foreach (var type in types)
         {
+            cancellationToken.ThrowIfCancellationRequested();
             if (type != TowerType.Infinite && elementLocked) continue;
             int fights = 0, losses = 0;
             var name = TextResourceTable.Get(type);
             var startFloor = nm.UserSyncData.UserTowerBattleDtoInfos.First(d => d.TowerType == type).MaxTowerBattleId;
-            while (fights < Climb.MaxFights && losses < Climb.MaxLosses)
+            try
             {
-                var tower = nm.UserSyncData.UserTowerBattleDtoInfos.First(d => d.TowerType == type);
-                if (type != TowerType.Infinite && tower.TodayClearNewFloorCount >= 10) break;
-                var questId = tower.MaxTowerBattleId + 1;
-                try
+                while (fights < Climb.MaxFights && losses < Climb.MaxLosses)
                 {
-                    var resp = await nm.SendRequest<StartRequest, StartResponse>(new StartRequest {TargetTowerType = type, TowerBattleQuestId = questId});
-                    fights++;
-                    var win = resp.BattleResult.SimulationResult.BattleEndInfo.IsWinAttacker();
-                    await _log.LogAsync(userId, $"{name} {questId}: {(win ? "WIN" : "LOSE")}");
-                    await _battleLog.TrySaveBattleLogAsync(userId, "towerBattle/start", resp);
-                    losses = win ? 0 : losses + 1;
-                }
-                catch (Exception e)
-                {
-                    // 属性塔未解放 (或今天不开) 是正常的, 其余属性塔也不用试了, 不刷警告
-                    if (e is NetworkManager.ApiErrorException {ErrorCode: ErrorCode.TowerBattleElementTowerNotOpen})
+                    cancellationToken.ThrowIfCancellationRequested();
+                    var tower = nm.UserSyncData.UserTowerBattleDtoInfos.First(d => d.TowerType == type);
+                    if (type != TowerType.Infinite && tower.TodayClearNewFloorCount >= 10) break;
+                    var questId = tower.MaxTowerBattleId + 1;
+                    try
                     {
-                        elementLocked = true;
+                        var resp = await nm.SendRequest<StartRequest, StartResponse>(new StartRequest {TargetTowerType = type, TowerBattleQuestId = questId});
+                        fights++;
+                        var win = resp.BattleResult.SimulationResult.BattleEndInfo.IsWinAttacker();
+                        await _log.LogAsync(userId, $"{name} {questId}: {(win ? "WIN" : "LOSE")}");
+                        await _battleLog.TrySaveBattleLogAsync(userId, "towerBattle/start", resp);
+                        losses = win ? 0 : losses + 1;
+                    }
+                    catch (OperationCanceledException)
+                    {
+                        throw;
+                    }
+                    catch (Exception e)
+                    {
+                        // 属性塔未解放 (或今天不开) 是正常的, 其余属性塔也不用试了, 不刷警告
+                        if (e is NetworkManager.ApiErrorException {ErrorCode: ErrorCode.TowerBattleElementTowerNotOpen})
+                        {
+                            elementLocked = true;
+                            break;
+                        }
+                        await _log.LogAsync(userId, $"{name} {questId}: {e.Message}", "Warning");
                         break;
                     }
-                    await _log.LogAsync(userId, $"{name} {questId}: {e.Message}", "Warning");
-                    break;
+
+                    await Task.Delay(Climb.FightDelay, cancellationToken);
                 }
-
-                await Task.Delay(Climb.FightDelay);
             }
-
-            var endFloor = nm.UserSyncData.UserTowerBattleDtoInfos.First(d => d.TowerType == type).MaxTowerBattleId;
-            if (endFloor > startFloor) await _tracker.TrackAsync(userId, GrowthKind.Tower, $"{name} floor {startFloor} → {endFloor}");
+            finally
+            {
+                var endFloor = nm.UserSyncData.UserTowerBattleDtoInfos.First(d => d.TowerType == type).MaxTowerBattleId;
+                if (endFloor > startFloor) await _tracker.TrackAsync(userId, GrowthKind.Tower, $"{name} floor {startFloor} → {endFloor}");
+            }
         }
     }
 }

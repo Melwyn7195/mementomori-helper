@@ -11,10 +11,36 @@ export interface PauseState {
     until: string | null;
 }
 
+export interface RunningAutomationDto {
+    executionId: string;
+    jobType: string;
+    displayName: string;
+    source: string;
+    currentActionKey?: string | null;
+    currentActionName?: string | null;
+    stepIndex?: number | null;
+    totalSteps?: number | null;
+    startedAtUtc: string;
+    stopRequested: boolean;
+}
+
 export const jobsApi = {
     /** Runs one action now and waits for it (Cave or inheritance can take minutes, so no timeout). */
-    runAction: async (userId: number, actionKey: string) => {
-        await apiClient.post(`/api/jobs/${userId}/action/${actionKey}`, null, { timeout: 0 });
+    runAction: async (userId: number, actionKey: string): Promise<{ stopped?: boolean }> => {
+        const response = await apiClient.post<{ stopped?: boolean }>(`/api/jobs/${userId}/action/${actionKey}`, null, { timeout: 0 });
+        return response.data ?? {};
+    },
+    getRunning: async (userId: number): Promise<RunningAutomationDto[]> => {
+        const response = await apiClient.get<RunningAutomationDto[]>(`/api/jobs/${userId}/running`);
+        return response.data;
+    },
+    stopExecution: async (userId: number, executionId: string): Promise<{ stopped: boolean }> => {
+        const response = await apiClient.post<{ stopped: boolean }>(`/api/jobs/${userId}/stop/${encodeURIComponent(executionId)}`);
+        return response.data;
+    },
+    stopAll: async (userId: number): Promise<{ stoppedCount: number }> => {
+        const response = await apiClient.post<{ stoppedCount: number }>(`/api/jobs/${userId}/stop`);
+        return response.data;
     },
     getPause: async (userId: number) => (await apiClient.get<PauseState>(`/api/jobs/${userId}/pause`)).data,
     /** hours 为 null = 一直暂停到手动恢复 */

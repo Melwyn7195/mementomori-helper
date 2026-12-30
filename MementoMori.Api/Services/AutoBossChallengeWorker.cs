@@ -179,6 +179,10 @@ public class AutoBossChallengeWorker
 
             log(Text.T("BossMainQuestSummary", totalCount, winCount));
         }
+        catch (OperationCanceledException)
+        {
+            log(Text.T("JobTaskCancelled"));
+        }
         catch (Exception ex)
         {
             _logger.LogError(ex, "Error in AutoBossChallengeWorker for user {UserId}", userId);

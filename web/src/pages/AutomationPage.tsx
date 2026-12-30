@@ -12,9 +12,11 @@ import {
     Loader2,
     RefreshCcw,
     Play,
-    Clock
+    Clock,
+    Square
 } from 'lucide-react';
 import { useAccountStore } from '@/store/accountStore';
+import { formatAutomationElapsed, getAutomationSourceKey, useAutomationStore } from '@/store/automationStore';
 import { settingsApi } from '@/api/settings-service';
 import { jobsApi } from '@/api/jobs-service';
 import { useToast } from '@/hooks/use-toast';
@@ -48,6 +50,14 @@ export function AutomationPage() {
     const [loading, setLoading] = useState(false);
     const [activeAccountName, setActiveAccountName] = useState('');
     const [status, setStatus] = useState<JobStatusDto[]>([]);
+    const { running, stoppingIds, stoppingAll, stopOne, stopAll } = useAutomationStore();
+    const [nowMs, setNowMs] = useState(() => Date.now());
+
+    useEffect(() => {
+        if (running.length === 0) return;
+        const id = setInterval(() => setNowMs(Date.now()), 1000);
+        return () => clearInterval(id);
+    }, [running.length]);
 
     // 各模块配置状态
     const [autoJob, setAutoJob] = useState<AutoJobModel>(() => ({ ...new AutoJobModel() }));
@@ -123,12 +133,14 @@ export function AutomationPage() {
         } finally {
             setLoading(false);
         }
-    }, [accounts, toast]);
+    }, [accounts, toast, t]);
 
     useEffect(() => {
-        if (currentAccountId) {
-            loadSettings(currentAccountId);
-        }
+        if (!currentAccountId) return;
+        const id = setTimeout(() => {
+            void loadSettings(currentAccountId);
+        }, 0);
+        return () => clearTimeout(id);
     }, [currentAccountId, loadSettings]);
 
     // 定时刷新任务状态 (每30秒)
@@ -202,6 +214,30 @@ export function AutomationPage() {
         }
     };
 
+    const handleStopExecution = async (executionId: string, displayName: string) => {
+        if (!currentAccountId) return;
+        try {
+            const stopped = await stopOne(currentAccountId, executionId);
+            if (stopped) {
+                toast({ title: t('RUNNING_AUTO_STOP_REQUESTED', [displayName]) });
+            }
+        } catch (error) {
+            console.error('Failed to stop automation:', error);
+            toast({ variant: 'destructive', title: t('RUNNING_AUTO_STOP_FAILED') });
+        }
+    };
+
+    const handleStopAll = async () => {
+        if (!currentAccountId) return;
+        try {
+            const count = await stopAll(currentAccountId);
+            toast({ title: t('RUNNING_AUTO_STOP_ALL_REQUESTED', [count]) });
+        } catch (error) {
+            console.error('Failed to stop all automations:', error);
+            toast({ variant: 'destructive', title: t('RUNNING_AUTO_STOP_FAILED') });
+        }
+    };
+
     if (!currentAccountId) {
         return (
             <div className="flex h-[450px] items-center justify-center">
@@ -224,6 +260,92 @@ export function AutomationPage() {
                 {loading && <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />}
             </div>
 
+            {running.length > 0 && (
+                <Card className="border-emerald-500/40 bg-emerald-500/5">
+                    <CardHeader className="flex flex-row items-center justify-between space-y-0">
+                        <div>
+                            <CardTitle className="flex items-center gap-2 text-lg">
+                                <span className="h-2.5 w-2.5 rounded-full bg-emerald-500 animate-pulse" />
+                                {t('RUNNING_AUTO_TITLE')}
+                            </CardTitle>
+                            <CardDescription>{t('RUNNING_AUTO_COUNT', [running.length])}</CardDescription>
+                        </div>
+                        {running.length > 1 && (
+                            <Button variant="destructive" size="sm" disabled={stoppingAll} onClick={handleStopAll}>
+                                {stoppingAll ? <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" /> : <Square className="mr-1.5 h-3.5 w-3.5 fill-current" />}
+                                {t('RUNNING_AUTO_STOP_ALL')}
+                            </Button>
+                        )}
+                    </CardHeader>
+                    <CardContent>
+                        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+                            {running.map((item) => {
+                                const isStopping = item.stopRequested || Boolean(stoppingIds[item.executionId]);
+                                const progressPct =
+                                    item.stepIndex && item.totalSteps && item.totalSteps > 1
+                                        ? Math.min(100, Math.round((item.stepIndex / item.totalSteps) * 100))
+                                        : null;
+                                return (
+                                    <div key={item.executionId} className="flex flex-col justify-between rounded-lg border bg-card p-3">
+                                        <div className="space-y-1.5">
+                                            <div className="flex items-start justify-between gap-2">
+                                                <span className="font-medium text-sm truncate">{item.displayName}</span>
+                                                <Badge variant="outline" className="text-[10px] shrink-0">
+                                                    {t(getAutomationSourceKey(item.source))}
+                                                </Badge>
+                                            </div>
+                                            {item.currentActionName && (
+                                                <p className="text-xs text-muted-foreground truncate">{item.currentActionName}</p>
+                                            )}
+                                            {progressPct !== null && (
+                                                <div className="space-y-1">
+                                                    <div className="h-1.5 w-full overflow-hidden rounded-full bg-muted">
+                                                        <div
+                                                            className="h-full bg-emerald-500 transition-all"
+                                                            style={{ width: `${progressPct}%` }}
+                                                        />
+                                                    </div>
+                                                </div>
+                                            )}
+                                            <div className="flex items-center gap-2 text-xs text-muted-foreground tabular-nums">
+                                                {item.stepIndex && item.totalSteps && (
+                                                    <Badge variant="secondary" className="h-4 px-1.5 text-[10px]">
+                                                        {t('RUNNING_AUTO_STEP', [item.stepIndex, item.totalSteps])}
+                                                    </Badge>
+                                                )}
+                                                <span className="flex items-center gap-1">
+                                                    <Clock className="h-3 w-3" />
+                                                    {formatAutomationElapsed(item.startedAtUtc, nowMs)}
+                                                </span>
+                                            </div>
+                                        </div>
+                                        <Button
+                                            size="sm"
+                                            variant="destructive"
+                                            className="mt-3 w-full"
+                                            disabled={isStopping}
+                                            onClick={() => handleStopExecution(item.executionId, item.displayName)}
+                                        >
+                                            {isStopping ? (
+                                                <>
+                                                    <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" />
+                                                    {t('RUNNING_AUTO_STOPPING')}
+                                                </>
+                                            ) : (
+                                                <>
+                                                    <Square className="mr-1.5 h-3.5 w-3.5 fill-current" />
+                                                    {t('RUNNING_AUTO_STOP')}
+                                                </>
+                                            )}
+                                        </Button>
+                                    </div>
+                                );
+                            })}
+                        </div>
+                    </CardContent>
+                </Card>
+            )}
+
             <Card>
                 <CardHeader className="flex flex-row items-center justify-between space-y-0">
                     <div>
@@ -239,24 +361,63 @@ export function AutomationPage() {
                         <p className="text-sm text-muted-foreground text-center py-4">{t('AUTOMATION_NO_ACTIVE_TASKS')}</p>
                     ) : (
                         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
-                            {status.map((job) => (
-                                <div key={job.jobType} className="flex flex-col p-3 border rounded-lg bg-card">
-                                    <div className="flex items-start justify-between gap-2">
-                                        <div className="flex items-center gap-2 min-w-0">
-                                            <span className="font-medium text-sm truncate">{job.description}</span>
+                            {status.map((job) => {
+                                const activeRun = running.find((r) => r.jobType === job.jobType);
+                                const isStopping = activeRun ? activeRun.stopRequested || Boolean(stoppingIds[activeRun.executionId]) : false;
+                                return (
+                                    <div key={job.jobType} className="flex flex-col p-3 border rounded-lg bg-card">
+                                        <div className="flex items-start justify-between gap-2">
+                                            <div className="flex items-center gap-2 min-w-0">
+                                                {activeRun && <span className="h-2 w-2 rounded-full bg-emerald-500 animate-pulse shrink-0" />}
+                                                <span className="font-medium text-sm truncate">{job.description}</span>
+                                            </div>
+                                            {activeRun ? (
+                                                <Badge className="bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border-emerald-500/30 text-[10px] shrink-0">
+                                                    {t('RUNNING_AUTO_BADGE')}
+                                                </Badge>
+                                            ) : (
+                                                <Badge variant="outline" className="text-[10px] shrink-0">{job.jobType}</Badge>
+                                            )}
                                         </div>
-                                        <Badge variant="outline" className="text-[10px] shrink-0">{job.jobType}</Badge>
+                                        {activeRun?.currentActionName ? (
+                                            <p className="text-xs text-emerald-700 dark:text-emerald-300 truncate mt-2">
+                                                {activeRun.currentActionName}
+                                            </p>
+                                        ) : (
+                                            <div className="flex items-center gap-2 text-xs text-muted-foreground mt-2">
+                                                <Clock className="h-3 w-3 shrink-0" />
+                                                <span className="truncate">{job.nextRunTime ? dayjs(job.nextRunTime).format('MM-DD HH:mm') : t('AUTOMATION_NOT_SCHEDULED')}</span>
+                                            </div>
+                                        )}
+                                        {activeRun ? (
+                                            <Button
+                                                size="sm"
+                                                variant="destructive"
+                                                className="mt-3 w-full"
+                                                disabled={isStopping}
+                                                onClick={() => handleStopExecution(activeRun.executionId, activeRun.displayName)}
+                                            >
+                                                {isStopping ? (
+                                                    <>
+                                                        <Loader2 className="h-3 w-3 mr-1 animate-spin" />
+                                                        {t('RUNNING_AUTO_STOPPING')}
+                                                    </>
+                                                ) : (
+                                                    <>
+                                                        <Square className="h-3 w-3 mr-1 fill-current" />
+                                                        {t('RUNNING_AUTO_STOP')}
+                                                    </>
+                                                )}
+                                            </Button>
+                                        ) : (
+                                            <Button size="sm" variant="outline" className="mt-3 w-full" onClick={() => handleTriggerJob(job.jobType)}>
+                                                <Play className="h-3 w-3 mr-1" />
+                                                {t('AUTOMATION_EXECUTE')}
+                                            </Button>
+                                        )}
                                     </div>
-                                    <div className="flex items-center gap-2 text-xs text-muted-foreground mt-2">
-                                        <Clock className="h-3 w-3 shrink-0" />
-                                        <span className="truncate">{job.nextRunTime ? dayjs(job.nextRunTime).format('MM-DD HH:mm') : t('AUTOMATION_NOT_SCHEDULED')}</span>
-                                    </div>
-                                    <Button size="sm" variant="outline" className="mt-3 w-full" onClick={() => handleTriggerJob(job.jobType)}>
-                                        <Play className="h-3 w-3 mr-1" />
-                                        {t('AUTOMATION_EXECUTE')}
-                                    </Button>
-                                </div>
-                            ))}
+                                );
+                            })}
                         </div>
                     )}
                 </CardContent>

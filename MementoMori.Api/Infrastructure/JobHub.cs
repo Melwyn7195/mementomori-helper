@@ -1,3 +1,4 @@
+using MementoMori.Api.Services;
 using Microsoft.AspNetCore.SignalR;
 
 namespace MementoMori.Api.Infrastructure;
@@ -8,10 +9,12 @@ namespace MementoMori.Api.Infrastructure;
 public class JobHub : Hub
 {
     private readonly ILogger<JobHub> _logger;
+    private readonly AutomationExecutionTracker _executionTracker;
 
-    public JobHub(ILogger<JobHub> logger)
+    public JobHub(ILogger<JobHub> logger, AutomationExecutionTracker executionTracker)
     {
         _logger = logger;
+        _executionTracker = executionTracker;
     }
 
     public override async Task OnConnectedAsync()
@@ -22,6 +25,10 @@ public class JobHub : Hub
         {
             await Groups.AddToGroupAsync(Context.ConnectionId, userId);
             _logger.LogInformation("SignalR client {ConnectionId} joined group {UserId}", Context.ConnectionId, userId);
+            if (long.TryParse(userId, out var parsedUserId))
+            {
+                await Clients.Caller.SendAsync("ReceiveRunningAutomations", _executionTracker.GetRunning(parsedUserId));
+            }
         }
         await base.OnConnectedAsync();
     }

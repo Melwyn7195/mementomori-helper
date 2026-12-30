@@ -110,11 +110,14 @@ public class LocalRaidJoinRoomReceiver : LocalRaidBaseReceiver
     {
         InRoomSw = null;
         _log(Masters.TextResourceTable.GetErrorCodeMessage(ClientErrorCode.LocalRaidDismissedRoom));
-        await Task.Delay(3000);
-        _log(Masters.TextResourceTable.Get("[LocalRaidRoomSearchButtonJoinRandomRoom]"));
         try
         {
+            await Task.Delay(3000, CancellationToken);
+            _log(Masters.TextResourceTable.Get("[LocalRaidRoomSearchButtonJoinRandomRoom]"));
             _ortegaMagicOnionClient.SendLocalRaidJoinRandomRoom(QuestId);
+        }
+        catch (OperationCanceledException)
+        {
         }
         catch (Exception e)
         {
@@ -125,11 +128,14 @@ public class LocalRaidJoinRoomReceiver : LocalRaidBaseReceiver
     public override async void OnLeaveRoom()
     {
         InRoomSw = null;
-        await Task.Delay(3000);
-        _log(Masters.TextResourceTable.Get("[LocalRaidRoomSearchButtonJoinRandomRoom]"));
         try
         {
+            await Task.Delay(3000, CancellationToken);
+            _log(Masters.TextResourceTable.Get("[LocalRaidRoomSearchButtonJoinRandomRoom]"));
             _ortegaMagicOnionClient.SendLocalRaidJoinRandomRoom(QuestId);
+        }
+        catch (OperationCanceledException)
+        {
         }
         catch (Exception e)
         {
@@ -141,10 +147,13 @@ public class LocalRaidJoinRoomReceiver : LocalRaidBaseReceiver
     {
         InRoomSw = null;
         _log(Masters.TextResourceTable.Get("[LocalRaidRoomRefuseReceiveDialogMessage]"));
-        await Task.Delay(3000);
         try
         {
+            await Task.Delay(3000, CancellationToken);
             _ortegaMagicOnionClient.SendLocalRaidJoinRandomRoom(QuestId);
+        }
+        catch (OperationCanceledException)
+        {
         }
         catch (Exception e)
         {
@@ -174,7 +183,7 @@ public class LocalRaidJoinRoomReceiver : LocalRaidBaseReceiver
                         break;
                     }
 
-                    await Task.Delay(3000);
+                    await Task.Delay(3000, CancellationToken);
                     _log(Masters.TextResourceTable.Get("[LocalRaidRoomSearchButtonJoinRandomRoom]"));
                     _ortegaMagicOnionClient.SendLocalRaidJoinRandomRoom(QuestId);
                     break;

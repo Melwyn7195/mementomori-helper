@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Menu, ChevronDown, Users, User, Star, Calendar, MessageSquare, Clock } from 'lucide-react';
 import { PauseButton } from './PauseButton';
+import { RunningAutomationIndicator } from './RunningAutomationIndicator';
 import { LanguageMenu, ThemeToggle } from './AppControls';
 import { Button } from '@/components/ui/button';
 import {
@@ -162,6 +163,7 @@ export function Header({ onMenu }: { onMenu: () => void }) {
                         <span className="whitespace-nowrap tabular-nums">{t('[MyPagePlayerInformationServerTimeLabel]')} {serverTimeStr}</span>
                     </div>
 
+                    <RunningAutomationIndicator />
                     <PauseButton />
 
                     <ThemeToggle />

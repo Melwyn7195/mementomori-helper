@@ -5,6 +5,13 @@ using MementoMori.Api.Models;
 
 namespace MementoMori.Api.Services;
 
+public enum SingleActionResult
+{
+    NotFound,
+    Completed,
+    Stopped
+}
+
 /// <summary>
 /// 游戏业务动作服务 - 协调各种 Handler 的执行
 /// </summary>
@@ -18,34 +25,65 @@ public partial class GameActionService
     private readonly IServiceProvider _serviceProvider;
     private readonly ActionExecutor _executor;
     private readonly PlayerSettingService _settingService;
+    private readonly AutomationExecutionTracker _executionTracker;
 
     /// <summary>
-    /// 只执行一个动作 (界面上单独点运行); 不存在的 key 返回 false
+    /// 只执行一个动作 (界面上单独点运行); 不存在的 key 返回 NotFound
     /// </summary>
-    public async Task<bool> ExecuteSingleActionAsync(long userId, string actionKey)
+    public async Task<SingleActionResult> ExecuteSingleActionAsync(long userId, string actionKey)
     {
+        string displayName;
+        IGameActionHandler? handler = null;
+
         if (actionKey == nameof(Jobs.DailyJob))
         {
-            await ExecuteDailyActionAsync(userId);
-            return true;
+            displayName = Text.T("JobDescDaily");
         }
-        if (actionKey == nameof(Jobs.HourlyJob))
+        else if (actionKey == nameof(Jobs.HourlyJob))
         {
-            await ExecuteHourlyActionAsync(userId);
-            return true;
+            displayName = Text.T("JobDescHourly");
+        }
+        else
+        {
+            var metadata = GameActionRegistry.GetMetadata(actionKey);
+            if (metadata == null || _serviceProvider.GetService(metadata.HandlerType) is not IGameActionHandler resolved)
+            {
+                return SingleActionResult.NotFound;
+            }
+            handler = resolved;
+            displayName = handler.ActionName;
         }
 
-        var metadata = GameActionRegistry.GetMetadata(actionKey);
-        if (metadata == null || _serviceProvider.GetService(metadata.HandlerType) is not IGameActionHandler handler) return false;
-        var context = await _accountManager.GetOrCreateAsync(userId);
-        await _executor.ExecuteActionsAsync(context, new[] {handler});
-        return true;
+        using var run = _executionTracker.BeginExecution(userId, actionKey, displayName, "Manual");
+        try
+        {
+            if (actionKey == nameof(Jobs.DailyJob))
+            {
+                await ExecuteDailyActionAsync(userId, run.Token);
+            }
+            else if (actionKey == nameof(Jobs.HourlyJob))
+            {
+                await ExecuteHourlyActionAsync(userId, run.Token);
+            }
+            else
+            {
+                var context = await _accountManager.GetOrCreateAsync(userId);
+                await _executor.ExecuteActionsAsync(context, new[] { handler! }, run.Token);
+            }
+
+            return run.Token.IsCancellationRequested ? SingleActionResult.Stopped : SingleActionResult.Completed;
+        }
+        catch (OperationCanceledException) when (run.Token.IsCancellationRequested)
+        {
+            await _jobLogger.LogAsync(userId, $"{displayName} stopped.", "Warning");
+            return SingleActionResult.Stopped;
+        }
     }
 
     /// <summary>
     /// 执行所有每日自动化任务（DailyJob 使用）
     /// </summary>
-    public async Task ExecuteDailyActionAsync(long userId)
+    public async Task ExecuteDailyActionAsync(long userId, CancellationToken cancellationToken = default)
     {
         var context = await _accountManager.GetOrCreateAsync(userId);
         var autoJobConfig = await _settingService.GetAutoJobSettingsAsync(userId);
@@ -69,7 +107,7 @@ public partial class GameActionService
             }
         }
 
-        await _executor.ExecuteActionsAsync(context, handlers);
+        await _executor.ExecuteActionsAsync(context, handlers, cancellationToken);
 
         await _jobLogger.LogAsync(userId, Text.T("JobFullRunDone"));
     }
@@ -77,7 +115,7 @@ public partial class GameActionService
     /// <summary>
     /// 执行每小时自动化任务（HourlyJob 使用的轻量版本）
     /// </summary>
-    public async Task ExecuteHourlyActionAsync(long userId)
+    public async Task ExecuteHourlyActionAsync(long userId, CancellationToken cancellationToken = default)
     {
         var context = await _accountManager.GetOrCreateAsync(userId);
         var autoJobConfig = await _settingService.GetAutoJobSettingsAsync(userId);
@@ -101,7 +139,7 @@ public partial class GameActionService
             }
         }
 
-        await _executor.ExecuteActionsAsync(context, handlers);
+        await _executor.ExecuteActionsAsync(context, handlers, cancellationToken);
 
         await _jobLogger.LogAsync(userId, Text.T("JobHourlyRunDone"));
     }

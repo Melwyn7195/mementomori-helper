@@ -30,6 +30,8 @@ public class BackgroundTaskSession : IDisposable
     /// 进度信息
     /// </summary>
     public object? Progress { get; set; }
+    public string? ExecutionId { get; set; }
+    public IDisposable? ExecutionScope { get; set; }
 
     public BackgroundTaskSession(long userId, BackgroundTaskType taskType)
     {
@@ -40,6 +42,7 @@ public class BackgroundTaskSession : IDisposable
 
     public void Dispose()
     {
+        ExecutionScope?.Dispose();
         CancellationTokenSource.Cancel();
         CancellationTokenSource.Dispose();
     }
@@ -58,6 +61,7 @@ public partial class BackgroundTaskManager
     private readonly ILogger<BackgroundTaskManager> _logger;
     private readonly ILoggerFactory _loggerFactory;
     private readonly JobLogger _jobLogger;
+    private readonly AutomationExecutionTracker _executionTracker;
 
     // 用户ID + 任务类型 -> 会话
     private readonly ConcurrentDictionary<(long, BackgroundTaskType), BackgroundTaskSession> _sessions = new();
@@ -86,6 +90,9 @@ public partial class BackgroundTaskManager
         // 创建新会话
         var session = new BackgroundTaskSession(userId, BackgroundTaskType.AutoBoss);
         session.Progress = new AutoBossProgress();
+        var run = _executionTracker.BeginExecution(userId, nameof(BackgroundTaskType.AutoBoss), "Auto Main Quest", "Background", attachToAsyncLocal: false);
+        session.ExecutionId = run.ExecutionId;
+        session.ExecutionScope = run;
         _sessions[key] = session;
 
         // 获取账户上下文
@@ -97,6 +104,11 @@ public partial class BackgroundTaskManager
 
         session.RunningTask = Task.Run(async () =>
         {
+            using var stopReg = run.Token.Register(() =>
+            {
+                try { session.CancellationTokenSource.Cancel(); }
+                catch (ObjectDisposedException) { }
+            });
             try
             {
                 await worker.ExecuteAsync(
@@ -105,6 +117,10 @@ public partial class BackgroundTaskManager
                     (AutoBossProgress)session.Progress!,
                     msg => UpdateProgress(session, msg),
                     session.CancellationTokenSource.Token);
+            }
+            catch (OperationCanceledException)
+            {
+                _logger.LogInformation("Auto boss challenge stopped for user {UserId}", userId);
             }
             catch (Exception ex)
             {
@@ -117,8 +133,9 @@ public partial class BackgroundTaskManager
                 {
                     progress.IsCompleted = true;
                 }
+                run.Dispose();
             }
-        }, session.CancellationTokenSource.Token);
+        });
 
         _logger.LogInformation("Started auto boss challenge for user {UserId}", userId);
         return true;
@@ -148,6 +165,9 @@ public partial class BackgroundTaskManager
         // 创建新会话
         var session = new BackgroundTaskSession(userId, BackgroundTaskType.AutoTower);
         session.Progress = new AutoTowerProgress { TowerType = towerType };
+        var run = _executionTracker.BeginExecution(userId, nameof(BackgroundTaskType.AutoTower), $"Auto Tower ({towerType})", "Background", attachToAsyncLocal: false);
+        session.ExecutionId = run.ExecutionId;
+        session.ExecutionScope = run;
         _sessions[key] = session;
 
         // 获取账户上下文
@@ -159,6 +179,11 @@ public partial class BackgroundTaskManager
 
         session.RunningTask = Task.Run(async () =>
         {
+            using var stopReg = run.Token.Register(() =>
+            {
+                try { session.CancellationTokenSource.Cancel(); }
+                catch (ObjectDisposedException) { }
+            });
             try
             {
                 await worker.ExecuteAsync(
@@ -168,6 +193,10 @@ public partial class BackgroundTaskManager
                     (AutoTowerProgress)session.Progress!,
                     msg => UpdateProgress(session, msg),
                     session.CancellationTokenSource.Token);
+            }
+            catch (OperationCanceledException)
+            {
+                _logger.LogInformation("Auto tower challenge stopped for user {UserId}", userId);
             }
             catch (Exception ex)
             {
@@ -180,8 +209,9 @@ public partial class BackgroundTaskManager
                 {
                     progress.IsCompleted = true;
                 }
+                run.Dispose();
             }
-        }, session.CancellationTokenSource.Token);
+        });
 
         _logger.LogInformation("Started auto tower challenge for user {UserId}, tower type: {TowerType}", userId, towerType);
         return true;
@@ -204,6 +234,10 @@ public partial class BackgroundTaskManager
             return false;
         }
 
+        if (session.ExecutionId != null)
+        {
+            _executionTracker.RequestStop(userId, session.ExecutionId);
+        }
         session.CancellationTokenSource.Cancel();
         _ = _jobLogger.LogAsync(userId, Text.T("JobTaskStopped"));
 
@@ -260,6 +294,7 @@ public partial class BackgroundTaskManager
     {
         // 推送到 JobLogger (SignalR)
         _ = _jobLogger.LogAsync(session.UserId, message);
+        _executionTracker.UpdateStep(session.ExecutionId, session.UserId, null, message);
 
         // 更新进度对象
         if (session.Progress is AutoBossProgress bossProgress)

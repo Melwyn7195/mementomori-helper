@@ -4,9 +4,10 @@ import dayjs from 'dayjs';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
-import { ChevronRight, Flag, Link2, Medal, Play, Shield, Castle, Swords } from 'lucide-react';
+import { ChevronRight, Flag, Link2, Loader2, Medal, Play, Shield, Castle, Square, Swords } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { useAccountStore } from '@/store/accountStore';
+import { useAutomationStore } from '@/store/automationStore';
 import { useToast } from '@/hooks/use-toast';
 import { useTranslation } from '@/hooks/useTranslation';
 import { CharacterIcon } from '@/components/character/CharacterIcon';
@@ -100,6 +101,9 @@ export function AutopilotOverview() {
     const { t } = useTranslation();
     const { toast } = useToast();
     const userId = useAccountStore((s) => s.currentAccountId);
+    const { running, stoppingIds, stopOne } = useAutomationStore();
+    const autopilotRun = running.find((r) => r.jobType === 'AutopilotJob');
+    const isStopping = autopilotRun ? autopilotRun.stopRequested || Boolean(stoppingIds[autopilotRun.executionId]) : false;
     const [overview, setOverview] = useState<Overview | null>(null);
     const [snapshots, setSnapshots] = useState<ProgressSnapshot[]>([]);
     const [events, setEvents] = useState<GrowthEvent[]>([]);
@@ -132,26 +136,56 @@ export function AutopilotOverview() {
         toast({ title: t('AP_STARTED'), description: t('AP_STARTED_DESC') });
     };
 
+    const stopAutopilot = async () => {
+        if (!userId || !autopilotRun) return;
+        try {
+            const stopped = await stopOne(userId, autopilotRun.executionId);
+            if (stopped) {
+                toast({ title: t('RUNNING_AUTO_STOP_REQUESTED', [autopilotRun.displayName]) });
+            }
+        } catch (error) {
+            console.error('Failed to stop autopilot:', error);
+            toast({ variant: 'destructive', title: t('RUNNING_AUTO_STOP_FAILED') });
+        }
+    };
+
     return (
         <div className="space-y-4">
             <Card>
                 <CardContent className="flex flex-wrap items-center justify-between gap-4 p-4">
                     <div className="flex items-center gap-3">
-                        <span className={cn('h-3 w-3 rounded-full', overview.enabled ? 'bg-emerald-500 shadow-[0_0_0_4px] shadow-emerald-500/20' : 'bg-muted-foreground/40')} />
+                        <span className={cn('h-3 w-3 rounded-full', autopilotRun || overview.enabled ? 'bg-emerald-500 shadow-[0_0_0_4px] shadow-emerald-500/20' : 'bg-muted-foreground/40')} />
                         <div>
                             <p className="font-semibold">{overview.enabled ? t('HOME_AUTOPILOT_ON') : t('HOME_AUTOPILOT_OFF')}</p>
-                            <p className="text-sm text-muted-foreground">
-                                {overview.enabled && overview.nextRun
-                                    ? t('HOME_NEXT_RUN', [dayjs(overview.nextRun).format('HH:mm')])
-                                    : t('HOME_AUTOPILOT_OFF_HINT')}
-                            </p>
+                            {autopilotRun ? (
+                                <p className="flex items-center gap-1.5 text-sm text-emerald-700 dark:text-emerald-300">
+                                    <Loader2 className="h-3.5 w-3.5 animate-spin shrink-0" />
+                                    <span>
+                                        {autopilotRun.currentActionName || t('RUNNING_AUTO_BADGE')}
+                                        {autopilotRun.stepIndex && autopilotRun.totalSteps ? ` (${autopilotRun.stepIndex}/${autopilotRun.totalSteps})` : ''}
+                                    </span>
+                                </p>
+                            ) : (
+                                <p className="text-sm text-muted-foreground">
+                                    {overview.enabled && overview.nextRun
+                                        ? t('HOME_NEXT_RUN', [dayjs(overview.nextRun).format('HH:mm')])
+                                        : t('HOME_AUTOPILOT_OFF_HINT')}
+                                </p>
+                            )}
                         </div>
                     </div>
                     <div className="flex gap-2">
                         <Button variant="outline" asChild>
                             <Link to="/autopilot">{t('HOME_CONFIGURE')}<ChevronRight className="ml-1 h-4 w-4" /></Link>
                         </Button>
-                        <Button onClick={run}><Play className="mr-2 h-4 w-4" />{t('AP_RUN_NOW')}</Button>
+                        {autopilotRun ? (
+                            <Button variant="destructive" disabled={isStopping} onClick={stopAutopilot}>
+                                {isStopping ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Square className="mr-2 h-4 w-4 fill-current" />}
+                                {isStopping ? t('RUNNING_AUTO_STOPPING') : t('RUNNING_AUTO_STOP')}
+                            </Button>
+                        ) : (
+                            <Button onClick={run}><Play className="mr-2 h-4 w-4" />{t('AP_RUN_NOW')}</Button>
+                        )}
                     </div>
                 </CardContent>
             </Card>

@@ -28,8 +28,11 @@ public partial class AutoLevelUpHandler : IGameActionHandler
     private readonly JobLogger _log;
     public string ActionName => "Level up";
 
-    public async Task ExecuteAsync(AccountContext context)
+    public Task ExecuteAsync(AccountContext context) => ExecuteAsync(context, CancellationToken.None);
+
+    public async Task ExecuteAsync(AccountContext context, CancellationToken cancellationToken)
     {
+        cancellationToken.ThrowIfCancellationRequested();
         var nm = context.NetworkManager;
         var userId = context.AccountInfo.UserId;
         var data = nm.UserSyncData;
@@ -41,6 +44,7 @@ public partial class AutoLevelUpHandler : IGameActionHandler
             var table = LevelLinkTable.GetArray().OrderBy(d => d.Id).ToList();
             while (true)
             {
+                cancellationToken.ThrowIfCancellationRequested();
                 link = nm.UserSyncData.UserLevelLinkDtoInfo;
                 if (link.PartyLevel >= link.PartyMaxLevel && link.PartyMaxLevel > 0) break;
                 var cur = table.FindIndex(d => d.PartyLevel == link.PartyLevel && d.PartySubLevel == link.PartySubLevel);
@@ -67,6 +71,7 @@ public partial class AutoLevelUpHandler : IGameActionHandler
         var ticketsLeft = config.UseRewardTickets ? 50 : 0; // 每次运行最多用 50 个
         while (true)
         {
+            cancellationToken.ThrowIfCancellationRequested();
             data = nm.UserSyncData;
             var c = data.UserCharacterDtoInfos
                 .Where(d => !data.IsLevelLinkMember(d.Guid))
@@ -171,12 +176,16 @@ public partial class AutoEquipBestHandler : IGameActionHandler
     private readonly JobLogger _log;
     public string ActionName => "Equip best gear";
 
-    public async Task ExecuteAsync(AccountContext context)
+    public Task ExecuteAsync(AccountContext context) => ExecuteAsync(context, CancellationToken.None);
+
+    public async Task ExecuteAsync(AccountContext context, CancellationToken cancellationToken)
     {
+        cancellationToken.ThrowIfCancellationRequested();
         var nm = context.NetworkManager;
         var userId = context.AccountInfo.UserId;
         foreach (var c in nm.UserSyncData.GetMainTeam())
         {
+            cancellationToken.ThrowIfCancellationRequested();
             var data = nm.UserSyncData;
             var job = CharacterTable.GetById(c.CharacterId).JobFlags;
             var level = data.GetEffectiveLevel(c);
@@ -240,14 +249,18 @@ public partial class AutoReinforceTeamHandler : IGameActionHandler
     private readonly GrowthTracker _tracker;
     public string ActionName => "Reinforce team gear";
 
-    public async Task ExecuteAsync(AccountContext context)
+    public Task ExecuteAsync(AccountContext context) => ExecuteAsync(context, CancellationToken.None);
+
+    public async Task ExecuteAsync(AccountContext context, CancellationToken cancellationToken)
     {
+        cancellationToken.ThrowIfCancellationRequested();
         var nm = context.NetworkManager;
         var team = nm.UserSyncData.GetMainTeam().ToDictionary(c => c.Guid, c => c.CharacterId);
         bool OnTeam(UserEquipmentDtoInfo d) => team.ContainsKey(d.CharacterGuid ?? "");
         var start = nm.UserSyncData.UserEquipmentDtoInfos.Where(OnTeam).ToDictionary(d => d.Guid, d => d.ReinforcementLv);
         while (true)
         {
+            cancellationToken.ThrowIfCancellationRequested();
             var e = nm.UserSyncData.UserEquipmentDtoInfos
                 .Where(d => OnTeam(d) && EquipmentTable.GetById(d.EquipmentId).EquipmentLv > d.ReinforcementLv)
                 .MinBy(d => d.ReinforcementLv);
@@ -282,8 +295,11 @@ public partial class AutoSphereHandler : IGameActionHandler
     private readonly JobLogger _log;
     public string ActionName => "Socket runes";
 
-    public async Task ExecuteAsync(AccountContext context)
+    public Task ExecuteAsync(AccountContext context) => ExecuteAsync(context, CancellationToken.None);
+
+    public async Task ExecuteAsync(AccountContext context, CancellationToken cancellationToken)
     {
+        cancellationToken.ThrowIfCancellationRequested();
         var nm = context.NetworkManager;
         var userId = context.AccountInfo.UserId;
         var team = nm.UserSyncData.GetMainTeam().ToDictionary(c => c.Guid, c => c.CharacterId);
@@ -311,6 +327,7 @@ public partial class AutoSphereHandler : IGameActionHandler
         var placed = new List<string>();
         foreach (var eq in nm.UserSyncData.UserEquipmentDtoInfos.Where(d => team.ContainsKey(d.CharacterGuid ?? "")).ToList())
         {
+            cancellationToken.ThrowIfCancellationRequested();
             if (Owned().Count == 0) break;
             var mb = EquipmentTable.GetById(eq.EquipmentId);
             var who = $"{CharName(team[eq.CharacterGuid])} {mb.SlotType}";
@@ -378,8 +395,11 @@ public partial class AutoFillLevelLinkHandler : IGameActionHandler
     private readonly JobLogger _log;
     public string ActionName => "Fill Level Link";
 
-    public async Task ExecuteAsync(AccountContext context)
+    public Task ExecuteAsync(AccountContext context) => ExecuteAsync(context, CancellationToken.None);
+
+    public async Task ExecuteAsync(AccountContext context, CancellationToken cancellationToken)
     {
+        cancellationToken.ThrowIfCancellationRequested();
         var nm = context.NetworkManager;
         var userId = context.AccountInfo.UserId;
         var data = nm.UserSyncData;
@@ -408,6 +428,7 @@ public partial class AutoFillLevelLinkHandler : IGameActionHandler
                 .OrderBy(m => _tiers.Score(m.CharacterId)).Take(waiting).ToList();
             foreach (var m in victims)
             {
+                cancellationToken.ThrowIfCancellationRequested();
                 try
                 {
                     await nm.SendRequest<LevelLinkApi.UnSetMemberRequest, LevelLinkApi.UnSetMemberResponse>(new LevelLinkApi.UnSetMemberRequest {LevelLinkCellNo = m.CellNo});
@@ -421,6 +442,7 @@ public partial class AutoFillLevelLinkHandler : IGameActionHandler
         }
         foreach (var (cell, charId) in freeCells.Zip(candidates))
         {
+            cancellationToken.ThrowIfCancellationRequested();
             if (members.Any(m => m.CharacterId == charId)) continue;
             var c = data.UserCharacterDtoInfos.Where(d => d.CharacterId == charId && !baseFive.Contains(d.Guid)).MaxBy(d => d.RarityFlags);
             if (c == null) continue;

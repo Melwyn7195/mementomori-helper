@@ -22,8 +22,11 @@ public partial class GuildRaidBattleHandler : IGameActionHandler
 
     public string ActionName => Text.T("ActionGuildRaidBattle");
 
-    public async Task ExecuteAsync(AccountContext context)
+    public Task ExecuteAsync(AccountContext context) => ExecuteAsync(context, CancellationToken.None);
+
+    public async Task ExecuteAsync(AccountContext context, CancellationToken cancellationToken)
     {
+        cancellationToken.ThrowIfCancellationRequested();
         var userId = context.AccountInfo.UserId;
         var nm = context.NetworkManager;
 
@@ -48,12 +51,14 @@ public partial class GuildRaidBattleHandler : IGameActionHandler
             int totalBattles = 0;
             do
             {
+                cancellationToken.ThrowIfCancellationRequested();
                 hasRaid = false;
                 var raidInfoResp = await nm.SendRequest<GetGuildRaidInfoRequest, GetGuildRaidInfoResponse>(
                     new GetGuildRaidInfoRequest { BelongGuildId = guildIdResp.GuildId });
 
                 foreach (var info in raidInfoResp.GuildRaidInfos)
                 {
+                    cancellationToken.ThrowIfCancellationRequested();
                     // 检查副本是否开放且挑战次数 < 2
                     if (info.IsOpen && (info.UserGuildRaidDtoInfo == null || info.UserGuildRaidDtoInfo.ChallengeCount < 2))
                     {
@@ -110,6 +115,10 @@ public partial class GuildRaidBattleHandler : IGameActionHandler
             {
                 _logger.LogDebug("No available guild raids for user {UserId}.", userId);
             }
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
         }
         catch (Exception ex)
         {

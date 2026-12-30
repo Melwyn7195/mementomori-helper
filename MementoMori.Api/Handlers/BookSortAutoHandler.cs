@@ -27,8 +27,11 @@ public partial class BookSortAutoHandler : IGameActionHandler
     private const int GridHeight = 5;
     private const int TotalCells = GridWidth * GridHeight;
 
-    public async Task ExecuteAsync(AccountContext context)
+    public Task ExecuteAsync(AccountContext context) => ExecuteAsync(context, CancellationToken.None);
+
+    public async Task ExecuteAsync(AccountContext context, CancellationToken cancellationToken)
     {
+        cancellationToken.ThrowIfCancellationRequested();
         var userId = context.AccountInfo.UserId;
         var nm = context.NetworkManager;
 
@@ -51,6 +54,7 @@ public partial class BookSortAutoHandler : IGameActionHandler
 
         while (iterations < maxIterations)
         {
+            cancellationToken.ThrowIfCancellationRequested();
             iterations++;
 
             try
@@ -221,6 +225,10 @@ public partial class BookSortAutoHandler : IGameActionHandler
                     break;
                 }
 
+            }
+            catch (OperationCanceledException)
+            {
+                throw;
             }
             catch (Exception ex)
             {

@@ -6,11 +6,12 @@ import { Button } from '@/components/ui/button';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Separator } from '@/components/ui/separator';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
-import { RefreshCw, HelpCircle, Play, Loader2 } from 'lucide-react';
+import { RefreshCw, HelpCircle, Play, Loader2, Square } from 'lucide-react';
 import { CronPicker } from './CronPicker';
 import { AutoJobModel } from '@/api/generated/autoJobModel';
 import { useLocalizationStore } from '@/store/localization-store';
 import { useAccountStore } from '@/store/accountStore';
+import { useAutomationStore } from '@/store/automationStore';
 import { jobsApi } from '@/api/jobs-service';
 import { useToast } from '@/hooks/use-toast';
 
@@ -63,6 +64,7 @@ const standaloneCrons = [
 export function AutomationSection({ config, onChange, onResetCron }: AutomationSectionProps) {
     const { t } = useLocalizationStore();
     const { currentAccountId } = useAccountStore();
+    const { running: activeRuns, stoppingIds, stopOne } = useAutomationStore();
     const { toast } = useToast();
     const [running, setRunning] = useState<string | null>(null);
 
@@ -70,8 +72,12 @@ export function AutomationSection({ config, onChange, onResetCron }: AutomationS
         if (!currentAccountId || running) return;
         setRunning(actionKey);
         try {
-            await jobsApi.runAction(currentAccountId, actionKey);
-            toast({ title: t('AUTO_RUN_NOW_DONE', [t(`ACTION_${actionKey}`)]) });
+            const res = await jobsApi.runAction(currentAccountId, actionKey);
+            if (res?.stopped) {
+                toast({ title: t('RUNNING_AUTO_STOPPED_TOAST', [t(`ACTION_${actionKey}`)]) });
+            } else {
+                toast({ title: t('AUTO_RUN_NOW_DONE', [t(`ACTION_${actionKey}`)]) });
+            }
         } catch (error) {
             console.error('Run action failed:', error);
             toast({ variant: 'destructive', title: t('AUTOMATION_TRIGGER_FAILED'), description: t('AUTOMATION_TRIGGER_FAILED_DESC') });
@@ -80,12 +86,44 @@ export function AutomationSection({ config, onChange, onResetCron }: AutomationS
         }
     };
 
-    const runButton = (actionKey: string) => (
-        <Button variant="ghost" size="icon" className="h-7 w-7 shrink-0" title={t('AUTO_RUN_NOW')}
-            disabled={!currentAccountId || running !== null} onClick={() => runNow(actionKey)}>
-            {running === actionKey ? <Loader2 className="h-4 w-4 animate-spin" /> : <Play className="h-4 w-4" />}
-        </Button>
-    );
+    const stopNow = async (executionId: string, actionKey: string) => {
+        if (!currentAccountId) return;
+        try {
+            const stopped = await stopOne(currentAccountId, executionId);
+            if (stopped) {
+                toast({ title: t('RUNNING_AUTO_STOP_REQUESTED', [t(`ACTION_${actionKey}`)]) });
+            }
+        } catch (error) {
+            console.error('Stop action failed:', error);
+            toast({ variant: 'destructive', title: t('RUNNING_AUTO_STOP_FAILED') });
+        }
+    };
+
+    const runButton = (actionKey: string) => {
+        const activeRun = activeRuns.find((r) => r.jobType === actionKey || r.currentActionKey === actionKey);
+        if (activeRun) {
+            const isStopping = activeRun.stopRequested || Boolean(stoppingIds[activeRun.executionId]);
+            return (
+                <Button
+                    variant="destructive"
+                    size="icon"
+                    className="h-7 w-7 shrink-0"
+                    title={t('RUNNING_AUTO_STOP')}
+                    disabled={!currentAccountId || isStopping}
+                    onClick={() => stopNow(activeRun.executionId, actionKey)}
+                >
+                    {isStopping ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Square className="h-3.5 w-3.5 fill-current" />}
+                </Button>
+            );
+        }
+
+        return (
+            <Button variant="ghost" size="icon" className="h-7 w-7 shrink-0" title={t('AUTO_RUN_NOW')}
+                disabled={!currentAccountId || running !== null} onClick={() => runNow(actionKey)}>
+                {running === actionKey ? <Loader2 className="h-4 w-4 animate-spin" /> : <Play className="h-4 w-4" />}
+            </Button>
+        );
+    };
 
     const handleSwitchChange = (key: keyof AutoJobModel, checked: boolean) => {
         onChange({ ...config, [key]: checked });

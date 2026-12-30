@@ -29,8 +29,11 @@ public partial class LocalRaidHandler : IGameActionHandler, IMagicOnionLocalRaid
 
     public string ActionName => Text.T("ActionLocalRaid");
 
-    public async Task ExecuteAsync(AccountContext context)
+    public Task ExecuteAsync(AccountContext context) => ExecuteAsync(context, CancellationToken.None);
+
+    public async Task ExecuteAsync(AccountContext context, CancellationToken cancellationToken)
     {
+        cancellationToken.ThrowIfCancellationRequested();
         var userId = context.AccountInfo.UserId;
         var nm = context.NetworkManager;
 
@@ -74,7 +77,8 @@ public partial class LocalRaidHandler : IGameActionHandler, IMagicOnionLocalRaid
         var joinWait = TimeSpan.FromMinutes(Math.Max(1, localRaid.JoinWaitMinutes));
         var lowerAfter = TimeSpan.FromMinutes(Math.Max(1, localRaid.LowerQuestAfterMinutes));
         var roomWait = TimeSpan.FromMinutes(Math.Max(1, localRaid.RoomWaitMinutes));
-        using var cts = new CancellationTokenSource(TimeSpan.FromMinutes(Math.Max(1, localRaid.MaxTaskMinutes))); // 整个任务的时长上限, 防止卡住
+        using var timeoutCts = new CancellationTokenSource(TimeSpan.FromMinutes(Math.Max(1, localRaid.MaxTaskMinutes))); // 整个任务的时长上限, 防止卡住
+        using var cts = CancellationTokenSource.CreateLinkedTokenSource(timeoutCts.Token, cancellationToken);
         var joinSw = Stopwatch.StartNew();
         var logAction = new Action<string>(async msg => await _jobLogger.LogAsync(userId, msg));
 
@@ -190,7 +194,10 @@ public partial class LocalRaidHandler : IGameActionHandler, IMagicOnionLocalRaid
         }
         catch (OperationCanceledException)
         {
-            await _jobLogger.LogAsync(userId, Text.T("LocalRaidTimeoutOrCancelled"));
+            if (!cancellationToken.IsCancellationRequested)
+            {
+                await _jobLogger.LogAsync(userId, Text.T("LocalRaidTimeoutOrCancelled"));
+            }
         }
         catch (Exception ex)
         {
@@ -202,12 +209,25 @@ public partial class LocalRaidHandler : IGameActionHandler, IMagicOnionLocalRaid
             passCts.Cancel();
             if (client != null)
             {
+                if (cancellationToken.IsCancellationRequested)
+                {
+                    try { client.SendLocalRaidLeaveRoom(); } catch { }
+                }
                 client.ClearLocalRaidReceiver();
                 await client.DisposeAsync();
             }
         }
 
+        if (cancellationToken.IsCancellationRequested)
+        {
+            throw new OperationCanceledException(cancellationToken);
+        }
+
         PassDone:
+        if (cancellationToken.IsCancellationRequested)
+        {
+            throw new OperationCanceledException(cancellationToken);
+        }
         if (createRoom || cts.IsCancellationRequested) return;
         // 加入等超时: 还在加入时间内且有更低的关卡 -> 降一级再找
         if (localRaid.DropToLowerQuest && joinSw.Elapsed < joinWait && HasLowerQuest(localRaidInfo, rewardItems, localRaid.QuestLevel, questStep))

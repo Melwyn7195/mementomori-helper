@@ -219,8 +219,10 @@ public partial class JobManagerService
     public async Task RunOnceAsync<T>(long userId, IDictionary<string, string>? data = null) where T : IJob
     {
         var scheduler = await _schedulerFactory.GetScheduler();
+        var description = typeof(T).Name == nameof(Autopilot.AutopilotJob) ? "Autopilot" : typeof(T).Name;
         var builder = JobBuilder.Create<T>()
             .WithIdentity($"{typeof(T).Name}-once-{Guid.NewGuid():N}", userId.ToString())
+            .WithDescription(description)
             .UsingJobData("userId", userId);
         foreach (var (k, v) in data ?? new Dictionary<string, string>()) builder.UsingJobData(k, v);
         var job = builder.Build();

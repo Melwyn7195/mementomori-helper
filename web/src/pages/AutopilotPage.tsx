@@ -6,8 +6,9 @@ import { Label } from '@/components/ui/label';
 import { Input } from '@/components/ui/input';
 import { Separator } from '@/components/ui/separator';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
-import { Loader2, Play, RefreshCcw, Save } from 'lucide-react';
+import { Loader2, Play, RefreshCcw, Save, Square } from 'lucide-react';
 import { useAccountStore } from '@/store/accountStore';
+import { useAutomationStore } from '@/store/automationStore';
 import { useToast } from '@/hooks/use-toast';
 import { useTranslation } from '@/hooks/useTranslation';
 import { autopilotApi, type AutopilotConfig, type AutopilotStep, type GrowthEvent, type ProgressSnapshot } from '@/api/autopilot-service';
@@ -23,6 +24,9 @@ export function AutopilotPage() {
     const { t } = useTranslation();
     const { toast } = useToast();
     const userId = useAccountStore((s) => s.currentAccountId);
+    const { running, stoppingIds, stopOne } = useAutomationStore();
+    const autopilotRun = running.find((r) => r.jobType === 'AutopilotJob');
+    const isStopping = autopilotRun ? autopilotRun.stopRequested || Boolean(stoppingIds[autopilotRun.executionId]) : false;
     const [steps, setSteps] = useState<AutopilotStep[]>([]);
     const [config, setConfig] = useState<AutopilotConfig | null>(null);
     const [events, setEvents] = useState<GrowthEvent[]>([]);
@@ -41,7 +45,10 @@ export function AutopilotPage() {
         if (!userId) return;
         autopilotApi.getSteps().then(setSteps);
         autopilotApi.getConfig(userId).then((c) => { setConfig(c); setDirty(false); });
-        loadHistory();
+        const id = setTimeout(() => {
+            void loadHistory();
+        }, 0);
+        return () => clearTimeout(id);
     }, [userId, loadHistory]);
 
     // 跑起来以后成长记录会陆续出现, 每 15 秒刷新一次
@@ -84,6 +91,18 @@ export function AutopilotPage() {
         }
     };
 
+    const stopAutopilot = async () => {
+        if (!userId || !autopilotRun) return;
+        try {
+            const stopped = await stopOne(userId, autopilotRun.executionId);
+            if (stopped) {
+                toast({ title: t('RUNNING_AUTO_STOP_REQUESTED', [autopilotRun.displayName]) });
+            }
+        } catch (e) {
+            toast({ title: t('RUNNING_AUTO_STOP_FAILED'), description: String(e), variant: 'destructive' });
+        }
+    };
+
     if (!config) {
         return <div className="flex justify-center p-12"><Loader2 className="h-6 w-6 animate-spin text-muted-foreground" /></div>;
     }
@@ -104,11 +123,27 @@ export function AutopilotPage() {
                     <div className="space-y-1">
                         <CardTitle>{t('AP_TITLE')}</CardTitle>
                         <CardDescription>{t('AP_DESC')}</CardDescription>
+                        {autopilotRun && (
+                            <p className="flex items-center gap-2 pt-1 text-xs text-emerald-700 dark:text-emerald-300">
+                                <Loader2 className="h-3.5 w-3.5 animate-spin shrink-0" />
+                                <span>
+                                    {autopilotRun.currentActionName || t('RUNNING_AUTO_BADGE')}
+                                    {autopilotRun.stepIndex && autopilotRun.totalSteps ? ` (${autopilotRun.stepIndex}/${autopilotRun.totalSteps})` : ''}
+                                </span>
+                            </p>
+                        )}
                     </div>
                     <div className="flex shrink-0 gap-2">
-                        <Button variant="outline" onClick={() => run()}>
-                            <Play className="mr-2 h-4 w-4" />{t('AP_RUN_NOW')}
-                        </Button>
+                        {autopilotRun ? (
+                            <Button variant="destructive" disabled={isStopping} onClick={stopAutopilot}>
+                                {isStopping ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Square className="mr-2 h-4 w-4 fill-current" />}
+                                {isStopping ? t('RUNNING_AUTO_STOPPING') : t('RUNNING_AUTO_STOP')}
+                            </Button>
+                        ) : (
+                            <Button variant="outline" onClick={() => run()}>
+                                <Play className="mr-2 h-4 w-4" />{t('AP_RUN_NOW')}
+                            </Button>
+                        )}
                         <Button onClick={save} disabled={!dirty || saving}>
                             {saving ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Save className="mr-2 h-4 w-4" />}
                             {t('AP_SAVE')}

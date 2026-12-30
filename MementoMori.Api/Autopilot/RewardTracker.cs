@@ -15,6 +15,8 @@ using Vote = MementoMori.Ortega.Share.Data.ApiInterface.PopularityVote;
 using Synchro = MementoMori.Ortega.Share.Data.ApiInterface.EquipmentSynchro;
 using TowerBattle = MementoMori.Ortega.Share.Data.ApiInterface.TowerBattle;
 using StarsGuidance = MementoMori.Ortega.Share.Data.ApiInterface.StarsGuidanceTradeShop;
+using LocalGvg = MementoMori.Ortega.Share.Data.ApiInterface.LocalGvg;
+using GlobalGvg = MementoMori.Ortega.Share.Data.ApiInterface.GlobalGvg;
 
 namespace MementoMori.Api.Autopilot;
 
@@ -71,6 +73,8 @@ public class RewardTracker : IHostedService
             RentalRaid.ReceiveShareRewardResponse r => Rewards("Rental raid", r.ReceiveItems),
             Synchro.EquipmentSynchroRewardMissionResponse r => Rewards("Gear synchro", r.RewardItem == null ? null : new[] {r.RewardItem}),
             TowerBattle.TowerBattleQuickResponse r => Rewards(T("[TowerTypeInfinite]"), r.BattleRewardResult?.FixedItemList, r.BattleRewardResult?.DropItemList),
+            LocalGvg.ReceiveLocalGvgRewardResponse r => Rewards(T("[CommonHeaderGvgLabel]"), r.RewardItems),
+            GlobalGvg.ReceiveGlobalGvgRewardResponse r => Rewards(T("[CommonHeaderGlobalGvgLabel]"), r.RewardItems),
             Friend.BulkApplyFriendsResponse { AppliedPlayerIdList.Count: > 0 } r => (GrowthKind.Friend, $"Sent {r.AppliedPlayerIdList.Count} friend requests"),
             Friend.ReplyAllFriendResponse { ProcessedNum: > 0 } r => (GrowthKind.Friend, $"Accepted {r.ProcessedNum} friend requests"),
             Friend.RemoveFriendResponse when request is Friend.RemoveFriendRequest req => (GrowthKind.Friend, $"Removed inactive friend (player {req.TargetPlayerId})"),

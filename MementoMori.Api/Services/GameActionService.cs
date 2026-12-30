@@ -2,6 +2,7 @@ using MementoMori.Api.Infrastructure;
 using MementoMori.Api.Handlers;
 using MementoMori.Api.Handlers.LocalRaid;
 using MementoMori.Api.Models;
+using MementoMori.Ortega.Share.Data.ApiInterface.User;
 
 namespace MementoMori.Api.Services;
 
@@ -86,6 +87,23 @@ public partial class GameActionService
     public async Task ExecuteDailyActionAsync(long userId, CancellationToken cancellationToken = default)
     {
         var context = await _accountManager.GetOrCreateAsync(userId);
+        if (context.AccountInfo.IsLoggedIn)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            try
+            {
+                await context.NetworkManager.SendRequest<GetUserDataRequest, GetUserDataResponse>(new GetUserDataRequest());
+            }
+            catch (OperationCanceledException)
+            {
+                throw;
+            }
+            catch (Exception ex)
+            {
+                _logger.LogWarning(ex, "Failed to refresh user data before daily actions for user {UserId}", userId);
+            }
+        }
+
         var autoJobConfig = await _settingService.GetAutoJobSettingsAsync(userId);
         await _jobLogger.LogAsync(userId, Text.T("JobFullRunStarting"));
 

@@ -1,8 +1,10 @@
+import { useCallback, useSyncExternalStore } from 'react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Plus, RotateCcw, X } from 'lucide-react';
 import { useTranslation } from '@/hooks/useTranslation';
+import { useTimeManager } from '@/hooks/useTimeManager';
 
 import { buildCron, DAYS, parseCron, type Mode, type Parsed } from '@/lib/cron';
 
@@ -14,6 +16,12 @@ const hhmm = (h: number, m: number) => `${String(h).padStart(2, '0')}:${String(m
  */
 export function CronPicker({ value, onChange, defaultValue }: { value: string; onChange: (cron: string) => void; defaultValue?: string }) {
     const { t } = useTranslation();
+    const timeManager = useTimeManager();
+    const serverDiffMs = useSyncExternalStore(
+        useCallback((listener) => timeManager.subscribe(listener), [timeManager]),
+        () => (timeManager.isInitialized() ? timeManager.getDiffFromUtcMs() : null)
+    );
+    const serverOffsetLabel = serverDiffMs !== null ? timeManager.getServerUtcOffsetLabel() : '';
     const parsed = parseCron(value);
     const set = (patch: Partial<Parsed>) => onChange(buildCron({ ...parsed, ...patch }));
 
@@ -93,7 +101,9 @@ export function CronPicker({ value, onChange, defaultValue }: { value: string; o
                     <RotateCcw className="h-4 w-4" />
                 </Button>
             )}
-            <span className="text-xs text-muted-foreground">{t('CRON_SERVER_TIME')}</span>
+            <span className="text-xs text-muted-foreground">
+                {serverOffsetLabel ? `${t('CRON_SERVER_TIME')} (${serverOffsetLabel})` : t('CRON_SERVER_TIME')}
+            </span>
         </div>
     );
 }

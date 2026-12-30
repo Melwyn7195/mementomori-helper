@@ -2,6 +2,23 @@
  * 时间管理器 - 处理服务器时间与本地时间的差异
  * 每个账户（userId）持有独立的实例
  */
+export function formatUtcOffset(offsetMs: number): string {
+    const totalMinutes = Math.round(offsetMs / 60000);
+    if (totalMinutes === 0) return 'UTC+0';
+    const sign = totalMinutes >= 0 ? '+' : '-';
+    const absMinutes = Math.abs(totalMinutes);
+    const hours = Math.floor(absMinutes / 60);
+    const minutes = absMinutes % 60;
+    if (minutes === 0) {
+        return `UTC${sign}${hours}`;
+    }
+    return `UTC${sign}${hours}:${minutes.toString().padStart(2, '0')}`;
+}
+
+export function formatLocalUtcOffset(date?: Date): string {
+    return formatUtcOffset(-(date ?? new Date()).getTimezoneOffset() * 60 * 1000);
+}
+
 export class TimeManager {
     private diffFromUtcMs: number = 0;
     private initialized: boolean = false;
@@ -79,6 +96,24 @@ export class TimeManager {
         return () => {
             this.listeners.delete(listener);
         };
+    }
+
+    public getServerUtcOffsetLabel(): string {
+        return this.initialized ? formatUtcOffset(this.diffFromUtcMs) : '';
+    }
+
+    public formatTimestampInServerTime(timestamp: string | number | Date): string | null {
+        if (!this.initialized) return null;
+        const ms =
+            timestamp instanceof Date
+                ? timestamp.getTime()
+                : typeof timestamp === 'number'
+                  ? timestamp
+                  : Date.parse(timestamp);
+        if (Number.isNaN(ms)) return null;
+        const d = new Date(ms + this.diffFromUtcMs);
+        const pad = (n: number) => n.toString().padStart(2, '0');
+        return `${pad(d.getUTCMonth() + 1)}-${pad(d.getUTCDate())} ${pad(d.getUTCHours())}:${pad(d.getUTCMinutes())}`;
     }
 
     /**

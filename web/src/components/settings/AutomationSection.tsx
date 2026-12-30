@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useCallback, useState, useSyncExternalStore } from 'react';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
 import { Switch } from '@/components/ui/switch';
 import { Label } from '@/components/ui/label';
@@ -12,6 +12,7 @@ import { AutoJobModel } from '@/api/generated/autoJobModel';
 import { useLocalizationStore } from '@/store/localization-store';
 import { useAccountStore } from '@/store/accountStore';
 import { useAutomationStore } from '@/store/automationStore';
+import { useTimeManager } from '@/hooks/useTimeManager';
 import { jobsApi } from '@/api/jobs-service';
 import { useToast } from '@/hooks/use-toast';
 
@@ -67,6 +68,15 @@ export function AutomationSection({ config, onChange, onResetCron }: AutomationS
     const { running: activeRuns, stoppingIds, stopOne } = useAutomationStore();
     const { toast } = useToast();
     const [running, setRunning] = useState<string | null>(null);
+    const timeManager = useTimeManager();
+    const serverDiffMs = useSyncExternalStore(
+        useCallback((listener) => timeManager.subscribe(listener), [timeManager]),
+        () => (timeManager.isInitialized() ? timeManager.getDiffFromUtcMs() : null)
+    );
+    const serverOffsetLabel = serverDiffMs !== null ? timeManager.getServerUtcOffsetLabel() : '';
+    const serverTimeNote = serverOffsetLabel
+        ? t('AUTO_CRON_SERVER_TIME_NOTE', [serverOffsetLabel])
+        : t('AUTO_CRON_SERVER_TIME_NOTE_GENERIC');
 
     const runNow = async (actionKey: string) => {
         if (!currentAccountId || running) return;
@@ -192,6 +202,7 @@ export function AutomationSection({ config, onChange, onResetCron }: AutomationS
                     <div>
                         <CardTitle>{t('AUTO_CONFIG_TITLE')}</CardTitle>
                         <CardDescription>{t('AUTO_CONFIG_DESC')}</CardDescription>
+                        <p className="mt-1 text-xs text-muted-foreground">{serverTimeNote}</p>
                     </div>
                     <Button variant="ghost" size="sm" asChild>
                         <a href="https://www.freeformatter.com/cron-expression-generator-quartz.html" target="_blank" rel="noreferrer">
@@ -232,7 +243,10 @@ export function AutomationSection({ config, onChange, onResetCron }: AutomationS
                     <Separator />
 
                     <div className="space-y-4">
-                        <h4 className="text-sm font-semibold text-muted-foreground">{t('AUTO_CRON_TASKS')}</h4>
+                        <div className="flex flex-wrap items-baseline justify-between gap-2">
+                            <h4 className="text-sm font-semibold text-muted-foreground">{t('AUTO_CRON_TASKS')}</h4>
+                            <span className="text-xs text-muted-foreground">{serverTimeNote}</span>
+                        </div>
                         <div className="grid gap-4 sm:grid-cols-1 lg:grid-cols-2">
                             {cronItems.map(({ switchKey, cronKey, labelKey, actionKey }) => (
                                 <div key={switchKey} className="space-y-2 rounded-lg border p-3">
@@ -290,7 +304,10 @@ export function AutomationSection({ config, onChange, onResetCron }: AutomationS
                     <Separator />
 
                     <div className="space-y-4">
-                        <h4 className="text-sm font-semibold text-muted-foreground">{t('AUTO_OTHER_SCHEDULES')}</h4>
+                        <div className="flex flex-wrap items-baseline justify-between gap-2">
+                            <h4 className="text-sm font-semibold text-muted-foreground">{t('AUTO_OTHER_SCHEDULES')}</h4>
+                            <span className="text-xs text-muted-foreground">{serverTimeNote}</span>
+                        </div>
                         <div className="grid gap-x-6 gap-y-4 lg:grid-cols-2">
                             {standaloneCrons.map(({ key, labelKey, actionKey }) => (
                                 <div key={key} className="space-y-2">

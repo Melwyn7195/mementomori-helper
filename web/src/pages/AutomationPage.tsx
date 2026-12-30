@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useSyncExternalStore } from 'react';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Card, CardHeader, CardTitle, CardDescription, CardContent } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
@@ -22,6 +22,8 @@ import { jobsApi } from '@/api/jobs-service';
 import { useToast } from '@/hooks/use-toast';
 import dayjs from 'dayjs';
 import { useTranslation } from '@/hooks/useTranslation';
+import { useTimeManager } from '@/hooks/useTimeManager';
+import { formatLocalUtcOffset } from '@/lib/time-manager';
 
 import { AutoJobModel } from '@/api/generated/autoJobModel';
 import { PvpOption } from '@/api/generated/pvpOption';
@@ -47,6 +49,13 @@ export function AutomationPage() {
     const { currentAccountId, accounts } = useAccountStore();
     const { toast } = useToast();
     const { t } = useTranslation();
+    const timeManager = useTimeManager();
+    const serverDiffMs = useSyncExternalStore(
+        useCallback((listener) => timeManager.subscribe(listener), [timeManager]),
+        () => (timeManager.isInitialized() ? timeManager.getDiffFromUtcMs() : null)
+    );
+    const serverOffsetLabel = serverDiffMs !== null ? timeManager.getServerUtcOffsetLabel() : '';
+    const localOffsetLabel = formatLocalUtcOffset();
     const [loading, setLoading] = useState(false);
     const [activeAccountName, setActiveAccountName] = useState('');
     const [status, setStatus] = useState<JobStatusDto[]>([]);
@@ -133,7 +142,23 @@ export function AutomationPage() {
         } finally {
             setLoading(false);
         }
-    }, [accounts, toast, t]);
+    }, [
+        accounts,
+        toast,
+        t,
+        setAutoJob,
+        setBattleLeague,
+        setLegendLeague,
+        setDungeonBattle,
+        setFriendManage,
+        setLocalRaid,
+        setBountyQuest,
+        setBountyQuestAuto,
+        setShop,
+        setGacha,
+        setItems,
+        setGuildTower,
+    ]);
 
     useEffect(() => {
         if (!currentAccountId) return;
@@ -348,9 +373,16 @@ export function AutomationPage() {
 
             <Card>
                 <CardHeader className="flex flex-row items-center justify-between space-y-0">
-                    <div>
+                    <div className="space-y-1">
                         <CardTitle className="text-lg">{t('AUTOMATION_ACTIVE_TASKS')}</CardTitle>
-                        <CardDescription>{t('AUTOMATION_ACTIVE_TASKS_DESC')}</CardDescription>
+                        <div className="flex flex-wrap items-center gap-2">
+                            <CardDescription>{t('AUTOMATION_ACTIVE_TASKS_DESC')}</CardDescription>
+                            {serverOffsetLabel && (
+                                <Badge variant="secondary" className="text-[11px] font-normal tabular-nums">
+                                    {t('AUTOMATION_TIME_LOCAL', [localOffsetLabel])} · {t('AUTOMATION_TIME_SERVER', [serverOffsetLabel])}
+                                </Badge>
+                            )}
+                        </div>
                     </div>
                     <Button variant="ghost" size="icon" onClick={refreshJobStatus} disabled={loading}>
                         <RefreshCcw className={`h-4 w-4 ${loading ? 'animate-spin' : ''}`} />
@@ -383,10 +415,30 @@ export function AutomationPage() {
                                             <p className="text-xs text-emerald-700 dark:text-emerald-300 truncate mt-2">
                                                 {activeRun.currentActionName}
                                             </p>
-                                        ) : (
-                                            <div className="flex items-center gap-2 text-xs text-muted-foreground mt-2">
+                                        ) : job.nextRunTime ? (() => {
+                                            const runDate = new Date(job.nextRunTime);
+                                            const localOffset = formatLocalUtcOffset(runDate);
+                                            const localTime = dayjs(job.nextRunTime).format('MM-DD HH:mm');
+                                            const serverTime = timeManager.formatTimestampInServerTime(job.nextRunTime);
+                                            return (
+                                                <div className="mt-2 space-y-0.5 text-xs text-muted-foreground tabular-nums">
+                                                    <div className="flex items-center gap-1.5">
+                                                        <Clock className="h-3 w-3 shrink-0" />
+                                                        <span className="truncate">
+                                                            {t('AUTOMATION_TIME_LOCAL', [localOffset])}: {localTime}
+                                                        </span>
+                                                    </div>
+                                                    {serverTime && serverOffsetLabel && (
+                                                        <div className="pl-[18px] truncate">
+                                                            {t('AUTOMATION_TIME_SERVER', [serverOffsetLabel])}: {serverTime}
+                                                        </div>
+                                                    )}
+                                                </div>
+                                            );
+                                        })() : (
+                                            <div className="flex items-center gap-1.5 text-xs text-muted-foreground mt-2">
                                                 <Clock className="h-3 w-3 shrink-0" />
-                                                <span className="truncate">{job.nextRunTime ? dayjs(job.nextRunTime).format('MM-DD HH:mm') : t('AUTOMATION_NOT_SCHEDULED')}</span>
+                                                <span className="truncate">{t('AUTOMATION_NOT_SCHEDULED')}</span>
                                             </div>
                                         )}
                                         {activeRun ? (

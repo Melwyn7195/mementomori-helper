@@ -14,6 +14,9 @@ public class AccountContext
     public AccountDto AccountInfo { get; set; } = null!;
     public NetworkManager NetworkManager { get; set; } = null!;
     public TimeManager TimeManager { get; set; } = new();
+    public SemaphoreSlim LoginLock { get; } = new(1, 1);
+    public int? LastLoginServerDay { get; set; }
+    public int? LastGvgReloginAttemptServerDay { get; set; }
 }
 
 /// <summary>
@@ -307,12 +310,20 @@ public partial class AccountManager
         // 2. 更新内存中活跃上下文的状态
         if (_activeAccounts.TryGetValue(userId, out var lazyContext) && lazyContext.IsValueCreated)
         {
-            var accountInfo = lazyContext.Value.Result.AccountInfo;
+            var context = lazyContext.Value.Result;
+            var accountInfo = context.AccountInfo;
             accountInfo.IsLoggedIn = isLoggedIn;
             if (isLoggedIn)
             {
                 accountInfo.LastLoginTime = DateTime.Now;
                 accountInfo.CurrentWorldId = worldId;
+                context.LastLoginServerDay = context.TimeManager.IsInitialized
+                    ? context.TimeManager.GetServerGameDay()
+                    : null;
+            }
+            else
+            {
+                context.LastLoginServerDay = null;
             }
         }
     }

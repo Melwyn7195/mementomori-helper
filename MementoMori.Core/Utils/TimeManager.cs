@@ -15,9 +15,13 @@ public class TimeManager
 {
     private OrtegaTimeManager _inner = new();
 
+    public bool IsInitialized { get; private set; }
+
     public TimeSpan DiffFromUtc => TimeSpan.FromMilliseconds(_inner.DifferenceFromUtc);
 
     public DateTime ServerNow => _inner.GetLocalDateTime();
+
+    public int GetServerGameDay() => _inner.GetDateIntYearMonthDay();
 
     public void SetTimeServerMb(TimeServerMB timeServerMb)
     {
@@ -27,6 +31,7 @@ public class TimeManager
         }
 
         _inner = new OrtegaTimeManager(timeServerMb);
+        IsInitialized = true;
     }
 
     public bool IsInTime(IHasStartEndTime hasStartEndTime)

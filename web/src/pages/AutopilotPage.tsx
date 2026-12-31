@@ -15,6 +15,7 @@ import { autopilotApi, type AutopilotConfig, type AutopilotStep, type GrowthEven
 import { GrowthFeed } from '@/components/autopilot/GrowthFeed';
 import { ProgressChart } from '@/components/autopilot/ProgressChart';
 import { CronPicker } from '@/components/settings/CronPicker';
+import { CronTimezoneToggle } from '@/components/settings/CronTimezoneToggle';
 import { Tour } from '@/components/autopilot/Tour';
 
 // 抽卡和组队会花钻石/改队伍, 界面上标出来
@@ -158,6 +159,7 @@ export function AutopilotPage() {
                         </div>
                         <div className="flex flex-wrap items-center gap-3">
                             <span className="text-sm text-muted-foreground">{t('AP_SCHEDULE')}</span>
+                            <CronTimezoneToggle />
                             <CronPicker value={config.cron} onChange={(cron) => update({ cron })} defaultValue="0 30 * ? * *" />
                         </div>
                     </div>

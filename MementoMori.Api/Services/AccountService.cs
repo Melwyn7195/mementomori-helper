@@ -111,11 +111,74 @@ public partial class AccountService
 
     public async Task<SimpleLoginResponse> LoginAsync(long userId, string clientKey)
     {
+        var context = await _accountManager.GetOrCreateAsync(userId);
+        await context.LoginLock.WaitAsync();
         try
         {
-            // 1. 获取账户上下文（包含专属 NetworkManager）
-            var context = await _accountManager.GetOrCreateAsync(userId);
+            return await LoginCoreAsync(context, clientKey, refreshJobs: true);
+        }
+        finally
+        {
+            context.LoginLock.Release();
+        }
+    }
+
+    /// <summary>
+    /// 确保当前服务器游戏日拥有新鲜的登录会话（跨过 04:00 重置后自动重新执行 LoginPlayer）。
+    /// 若会话已是今日且未强制刷新，则返回 null。
+    /// </summary>
+    public async Task<SimpleLoginResponse?> EnsureFreshSessionForCurrentDayAsync(
+        long userId,
+        bool forceRelogin = false,
+        CancellationToken cancellationToken = default)
+    {
+        var context = await _accountManager.GetOrCreateAsync(userId);
+        await context.LoginLock.WaitAsync(cancellationToken);
+        try
+        {
+            var notLoggedIn = !context.AccountInfo.IsLoggedIn;
+            int? currentServerDay = context.TimeManager.IsInitialized
+                ? context.TimeManager.GetServerGameDay()
+                : null;
+            var newServerDay = currentServerDay.HasValue && context.LastLoginServerDay != currentServerDay.Value;
+
+            if (!forceRelogin && !notLoggedIn && !newServerDay)
+            {
+                return null;
+            }
+
+            if (notLoggedIn)
+            {
+                _logger.LogInformation("Initial auto-login for user {UserId}", userId);
+            }
+            else if (newServerDay)
+            {
+                _logger.LogInformation(
+                    "Post-reset session refresh for user {UserId} ({PreviousDay} -> {CurrentDay})",
+                    userId,
+                    context.LastLoginServerDay,
+                    currentServerDay);
+            }
+            else
+            {
+                _logger.LogInformation("Forced session refresh for user {UserId}", userId);
+            }
+
+            return await LoginCoreAsync(context, context.AccountInfo.ClientKey, refreshJobs: notLoggedIn);
+        }
+        finally
+        {
+            context.LoginLock.Release();
+        }
+    }
+
+    private async Task<SimpleLoginResponse> LoginCoreAsync(AccountContext context, string clientKey, bool refreshJobs)
+    {
+        var userId = context.AccountInfo.UserId;
+        try
+        {
             var nm = context.NetworkManager;
+            var previousWorldId = context.AccountInfo.CurrentWorldId;
 
             // 2. 获取玩家数据列表（这会同时在 NetworkManager 内部缓存 LoginRequest）
             var loginRequest = new MementoMori.Ortega.Share.Data.ApiInterface.Auth.LoginRequest
@@ -159,8 +222,12 @@ public partial class AccountService
             // 5. 更新本地账号登录状态
             _accountManager.UpdateLoginStatus(userId, true, latestWorld.WorldId);
 
-            // 6. 注册/刷新定时任务
-            await _jobManager.RegisterJobsAsync(userId);
+            // 6. 注册/刷新定时任务（仅在首次登录或切换世界时重新注册，避免日常刷新清空 Quartz 触发器状态）
+            if (refreshJobs || previousWorldId != latestWorld.WorldId)
+            {
+                await _jobManager.RegisterJobsAsync(userId);
+            }
+
             await _growthTracker.SnapshotAsync(userId, context.NetworkManager.UserSyncData);
             
             _logger.LogInformation("Login successful and Session established. WorldId: {WorldId}", latestWorld.WorldId);

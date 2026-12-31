@@ -8,11 +8,13 @@ import { Separator } from '@/components/ui/separator';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { RefreshCw, HelpCircle, Play, Loader2, Square } from 'lucide-react';
 import { CronPicker } from './CronPicker';
+import { CronTimezoneToggle } from './CronTimezoneToggle';
 import { AutoJobModel } from '@/api/generated/autoJobModel';
 import { useLocalizationStore } from '@/store/localization-store';
 import { useAccountStore } from '@/store/accountStore';
 import { useAutomationStore } from '@/store/automationStore';
 import { useTimeManager } from '@/hooks/useTimeManager';
+import { formatUtcOffsetLabel, useCronTimeDisplayMode } from '@/lib/cron-timezone';
 import { jobsApi } from '@/api/jobs-service';
 import { useToast } from '@/hooks/use-toast';
 
@@ -68,15 +70,21 @@ export function AutomationSection({ config, onChange, onResetCron }: AutomationS
     const { running: activeRuns, stoppingIds, stopOne } = useAutomationStore();
     const { toast } = useToast();
     const [running, setRunning] = useState<string | null>(null);
+    const [displayMode] = useCronTimeDisplayMode();
     const timeManager = useTimeManager();
     const serverDiffMs = useSyncExternalStore(
         useCallback((listener) => timeManager.subscribe(listener), [timeManager]),
         () => (timeManager.isInitialized() ? timeManager.getDiffFromUtcMs() : null)
     );
-    const serverOffsetLabel = serverDiffMs !== null ? timeManager.getServerUtcOffsetLabel() : '';
-    const serverTimeNote = serverOffsetLabel
-        ? t('AUTO_CRON_SERVER_TIME_NOTE', [serverOffsetLabel])
-        : t('AUTO_CRON_SERVER_TIME_NOTE_GENERIC');
+    const localOffsetLabel = formatUtcOffsetLabel(-new Date().getTimezoneOffset());
+    const serverOffsetLabel = serverDiffMs !== null ? formatUtcOffsetLabel(Math.round(serverDiffMs / 60000)) : '';
+    const effectiveMode = displayMode === 'local' && serverDiffMs !== null ? 'local' : 'server';
+    const serverTimeNote =
+        effectiveMode === 'local' && serverOffsetLabel
+            ? t('AUTO_CRON_LOCAL_EDIT_NOTE', [localOffsetLabel, serverOffsetLabel])
+            : serverOffsetLabel
+              ? t('AUTO_CRON_SERVER_TIME_NOTE', [serverOffsetLabel])
+              : t('AUTO_CRON_SERVER_TIME_NOTE_GENERIC');
 
     const runNow = async (actionKey: string) => {
         if (!currentAccountId || running) return;
@@ -204,12 +212,15 @@ export function AutomationSection({ config, onChange, onResetCron }: AutomationS
                         <CardDescription>{t('AUTO_CONFIG_DESC')}</CardDescription>
                         <p className="mt-1 text-xs text-muted-foreground">{serverTimeNote}</p>
                     </div>
-                    <Button variant="ghost" size="sm" asChild>
-                        <a href="https://www.freeformatter.com/cron-expression-generator-quartz.html" target="_blank" rel="noreferrer">
-                            <HelpCircle className="mr-2 h-4 w-4" />
-                            {t('AUTO_CRON_HELP')}
-                        </a>
-                    </Button>
+                    <div className="flex flex-wrap items-center gap-2">
+                        <CronTimezoneToggle />
+                        <Button variant="ghost" size="sm" asChild>
+                            <a href="https://www.freeformatter.com/cron-expression-generator-quartz.html" target="_blank" rel="noreferrer">
+                                <HelpCircle className="mr-2 h-4 w-4" />
+                                {t('AUTO_CRON_HELP')}
+                            </a>
+                        </Button>
+                    </div>
                 </CardHeader>
                 <CardContent className="space-y-6">
                     <div className="space-y-4">

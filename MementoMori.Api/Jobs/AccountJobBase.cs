@@ -93,29 +93,51 @@ public abstract class AccountJobBase : IJob
     {
         run.Token.ThrowIfCancellationRequested();
 
-        // TODO: 完善 Session 有效性检查。目前仅检查内存状态
-        if (accountContext.AccountInfo.IsLoggedIn)
+        if (accountContext.AccountInfo.IsLoggedIn
+            && accountContext.TimeManager.IsInitialized
+            && accountContext.LastLoginServerDay == accountContext.TimeManager.GetServerGameDay())
         {
             return;
         }
 
         var userId = accountContext.AccountInfo.UserId;
-        Logger.LogInformation("Job {JobType} for user {UserId} triggered auto-login", GetType().Name, userId);
+        var isNewDayRefresh = accountContext.AccountInfo.IsLoggedIn;
+        if (isNewDayRefresh)
+        {
+            Logger.LogInformation(
+                "Job {JobType} for user {UserId} detected new server day after 04:00 reset (lastLoginDay={LastDay}, currentDay={CurrentDay}); refreshing game session",
+                GetType().Name,
+                userId,
+                accountContext.LastLoginServerDay,
+                accountContext.TimeManager.IsInitialized ? accountContext.TimeManager.GetServerGameDay() : null);
+            await jobLogger.LogAsync(userId, "New server day after 04:00 reset — refreshing game session...");
+        }
+        else
+        {
+            Logger.LogInformation("Job {JobType} for user {UserId} triggered auto-login", GetType().Name, userId);
+            await jobLogger.LogAsync(userId, Text.T("JobLoginExpiredRelogin"));
+        }
+
         tracker.UpdateStep(run.ExecutionId, userId, null, "Logging in...");
-        await jobLogger.LogAsync(userId, Text.T("JobLoginExpiredRelogin"));
 
         using var scope = ServiceProvider.CreateScope();
         var accountService = scope.ServiceProvider.GetRequiredService<AccountService>();
         
-        var loginResp = await accountService.LoginAsync(userId, accountContext.AccountInfo.ClientKey);
+        var loginResp = await accountService.EnsureFreshSessionForCurrentDayAsync(
+            userId,
+            forceRelogin: false,
+            cancellationToken: run.Token);
         run.Token.ThrowIfCancellationRequested();
         
-        if (!loginResp.Success)
+        if (loginResp != null && !loginResp.Success)
         {
             throw new Exception(Text.T("JobReloginFailed", loginResp.Message));
         }
 
-        await jobLogger.LogAsync(userId, Text.T("JobReloginSucceeded"));
+        if (loginResp != null && loginResp.Success)
+        {
+            await jobLogger.LogAsync(userId, Text.T("JobReloginSucceeded"));
+        }
     }
 
     protected abstract Task ExecuteAsync(IJobExecutionContext context, AccountContext accountContext);

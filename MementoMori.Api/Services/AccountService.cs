@@ -17,6 +17,8 @@ public partial class AccountService
     private readonly PlayerSettingService _settingService;
     private readonly Autopilot.GrowthTracker _growthTracker;
     private readonly LocalRaidSessionManager _localRaidSessionManager;
+    private readonly BackgroundTaskManager _backgroundTaskManager;
+    private readonly AutomationExecutionTracker _executionTracker;
 
     public List<AccountDto> GetAllAccounts()
     {
@@ -76,6 +78,10 @@ public partial class AccountService
 
     public async Task DeleteAccountAsync(long userId)
     {
+        await _jobManager.UnregisterJobsAsync(userId);
+        _executionTracker.RequestStopAll(userId);
+        _backgroundTaskManager.StopAndRemoveAllForUser(userId);
+        await _localRaidSessionManager.RemoveSessionAsync(userId);
         await _accountManager.DeleteAccountAsync(userId);
     }
 

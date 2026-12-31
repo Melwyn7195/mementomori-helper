@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using MementoMori.Api.Autopilot;
 using MementoMori.Api.Infrastructure;
 using MementoMori.Api.Infrastructure.Database;
 using MementoMori.Api.Models;
@@ -35,11 +36,17 @@ public partial class AccountManager
     private readonly ConcurrentDictionary<long, Lazy<Task<AccountContext>>> _activeAccounts = new();
 
     /// <summary>
+    /// 检查账户是否存在于数据库中
+    /// </summary>
+    public Task<bool> AccountExistsAsync(long userId) =>
+        _fsql.Select<AccountEntity>().Where(a => a.UserId == userId).AnyAsync();
+
+    /// <summary>
     /// 获取或创建账户上下文
     /// </summary>
     public async Task<AccountContext> GetOrCreateAsync(long userId)
     {
-        return await _activeAccounts.GetOrAdd(userId, id =>
+        var lazy = _activeAccounts.GetOrAdd(userId, id =>
         {
             return new Lazy<Task<AccountContext>>(async () =>
             {
@@ -159,7 +166,17 @@ public partial class AccountManager
 
                 return context;
             });
-        }).Value;
+        });
+
+        try
+        {
+            return await lazy.Value;
+        }
+        catch
+        {
+            _activeAccounts.TryRemove(new KeyValuePair<long, Lazy<Task<AccountContext>>>(userId, lazy));
+            throw;
+        }
     }
 
     /// <summary>
@@ -262,16 +279,45 @@ public partial class AccountManager
     /// </summary>
     public async Task DeleteAccountAsync(long userId)
     {
-        // 从数据库删除
-        await _fsql.Delete<AccountEntity>().Where(a => a.UserId == userId).ExecuteAffrowsAsync();
-        
+        // 在单个事务中删除所有关联表数据
+        var battleLogsDeleted = 0;
+        var growthEventsDeleted = 0;
+        var progressSnapshotsDeleted = 0;
+        var playerSettingsDeleted = 0;
+        var accountsDeleted = 0;
+
+        _fsql.Transaction(() =>
+        {
+            battleLogsDeleted = _fsql.Delete<BattleLogEntity>().Where(x => x.UserId == userId).ExecuteAffrows();
+            growthEventsDeleted = _fsql.Delete<GrowthEventEntity>().Where(x => x.UserId == userId).ExecuteAffrows();
+            progressSnapshotsDeleted = _fsql.Delete<ProgressSnapshotEntity>().Where(x => x.UserId == userId).ExecuteAffrows();
+            playerSettingsDeleted = _fsql.Delete<PlayerSettingEntity>().Where(x => x.UserId == userId).ExecuteAffrows();
+            accountsDeleted = _fsql.Delete<AccountEntity>().Where(x => x.UserId == userId).ExecuteAffrows();
+        });
+
+        _logger.LogInformation(
+            "Deleted database records for user {UserId}: BattleLog={BattleLogs}, GrowthEvent={GrowthEvents}, ProgressSnapshot={ProgressSnapshots}, PlayerSetting={PlayerSettings}, Account={Accounts}",
+            userId,
+            battleLogsDeleted,
+            growthEventsDeleted,
+            progressSnapshotsDeleted,
+            playerSettingsDeleted,
+            accountsDeleted);
+
         // 从活跃缓存中移除并释放资源
         if (_activeAccounts.TryRemove(userId, out var lazyContext))
         {
             if (lazyContext.IsValueCreated)
             {
-                var context = await lazyContext.Value;
-                context.NetworkManager?.Dispose();
+                try
+                {
+                    var context = await lazyContext.Value;
+                    context.NetworkManager?.Dispose();
+                }
+                catch (Exception ex)
+                {
+                    _logger.LogWarning(ex, "Failed to dispose account context for user {UserId} during deletion", userId);
+                }
             }
             _logger.LogInformation("Removed active account context for user {UserId}", userId);
         }

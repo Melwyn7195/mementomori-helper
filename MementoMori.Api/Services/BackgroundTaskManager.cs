@@ -246,6 +246,21 @@ public partial class BackgroundTaskManager
     }
 
     /// <summary>
+    /// 停止并移除指定用户的所有后台任务会话
+    /// </summary>
+    public void StopAndRemoveAllForUser(long userId)
+    {
+        foreach (var taskType in Enum.GetValues<BackgroundTaskType>())
+        {
+            StopTask(userId, taskType);
+            if (_sessions.TryRemove((userId, taskType), out var session) && session != null && !session.IsRunning)
+            {
+                session.Dispose();
+            }
+        }
+    }
+
+    /// <summary>
     /// 获取任务状态
     /// </summary>
     public BackgroundTaskStatus GetStatus(long userId)

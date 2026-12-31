@@ -190,6 +190,7 @@ public partial class JobManagerService
         var scheduler = await _schedulerFactory.GetScheduler();
         var jobKeys = await scheduler.GetJobKeys(Quartz.Impl.Matchers.GroupMatcher<JobKey>.GroupEquals(userId.ToString()));
         await scheduler.DeleteJobs(jobKeys);
+        await scheduler.DeleteJob(new JobKey($"ResumeJob-{userId}", "resume"));
         _logger.LogInformation("Unregistered all jobs for user {UserId}", userId);
     }
 

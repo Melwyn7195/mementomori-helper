@@ -29,6 +29,13 @@ public abstract class AccountJobBase : IJob
             return;
         }
 
+        if (!await AccountManager.AccountExistsAsync(userId))
+        {
+            Logger.LogWarning("Account {UserId} not found in database; unregistering orphaned jobs and skipping {JobType}", userId, GetType().Name);
+            await ServiceProvider.GetRequiredService<JobManagerService>().UnregisterJobsAsync(userId);
+            return;
+        }
+
         var jobLogger = ServiceProvider.GetRequiredService<JobLogger>();
         var tracker = ServiceProvider.GetRequiredService<AutomationExecutionTracker>();
 

@@ -16,10 +16,13 @@ public partial class GvgRewardHandler : IGameActionHandler
 {
     private readonly ILogger<GvgRewardHandler> _logger;
     private readonly JobLogger _jobLogger;
+    private readonly IServiceProvider _serviceProvider;
 
     public string ActionName => Text.T("ActionGvgReward");
 
-    public async Task ExecuteAsync(AccountContext context)
+    public Task ExecuteAsync(AccountContext context) => ExecuteAsync(context, CancellationToken.None);
+
+    public async Task ExecuteAsync(AccountContext context, CancellationToken cancellationToken = default)
     {
         var userId = context.AccountInfo.UserId;
         var worldId = context.AccountInfo.CurrentWorldId;
@@ -57,6 +60,53 @@ public partial class GvgRewardHandler : IGameActionHandler
             userId, worldId, guildId,
             FormatGvgInfo(guildBaseInfoResponse.LocalGuildGvgInfo),
             FormatGvgInfo(guildBaseInfoResponse.GlobalGuildGvgInfo));
+
+        if (LooksLikeStaleGvgInfo(guildBaseInfoResponse.LocalGuildGvgInfo)
+            || LooksLikeStaleGvgInfo(guildBaseInfoResponse.GlobalGuildGvgInfo))
+        {
+            int? currentServerDay = context.TimeManager.IsInitialized
+                ? context.TimeManager.GetServerGameDay()
+                : null;
+            var isPreResetSession = currentServerDay.HasValue && context.LastLoginServerDay != currentServerDay.Value;
+            var lastLoginOlderThan2Min = !context.AccountInfo.LastLoginTime.HasValue
+                || (DateTime.Now - context.AccountInfo.LastLoginTime.Value) >= TimeSpan.FromMinutes(2);
+            var canDailyForcedRetry = currentServerDay.HasValue
+                && context.LastGvgReloginAttemptServerDay != currentServerDay.Value
+                && lastLoginOlderThan2Min;
+
+            if (isPreResetSession || canDailyForcedRetry)
+            {
+                context.LastGvgReloginAttemptServerDay = currentServerDay;
+                using var scope = _serviceProvider.CreateScope();
+                var accountService = scope.ServiceProvider.GetRequiredService<AccountService>();
+                var resp = await accountService.EnsureFreshSessionForCurrentDayAsync(
+                    userId,
+                    forceRelogin: true,
+                    cancellationToken: cancellationToken);
+
+                if (resp is { Success: true })
+                {
+                    try
+                    {
+                        guildBaseInfoResponse = await nm.SendRequest<GetGuildBaseInfoRequest, GetGuildBaseInfoResponse>(
+                            new GetGuildBaseInfoRequest { BelongGuildId = guildId });
+                        _logger.LogInformation(
+                            "GvG info after session refresh for user {UserId} (world {WorldId}, guildId={GuildId}): Local=[{LocalInfo}], Global=[{GlobalInfo}]",
+                            userId, worldId, guildId,
+                            FormatGvgInfo(guildBaseInfoResponse.LocalGuildGvgInfo),
+                            FormatGvgInfo(guildBaseInfoResponse.GlobalGuildGvgInfo));
+                    }
+                    catch (OperationCanceledException)
+                    {
+                        throw;
+                    }
+                    catch (Exception ex)
+                    {
+                        _logger.LogWarning(ex, "Failed to re-fetch guild GvG info after session refresh for user {UserId} (world {WorldId}, guildId={GuildId})", userId, worldId, guildId);
+                    }
+                }
+            }
+        }
 
         // 领取本地GVG奖励
         if (guildBaseInfoResponse.LocalGuildGvgInfo?.CanGetCastleRewardInfoList?.Count > 0)
@@ -104,6 +154,14 @@ public partial class GvgRewardHandler : IGameActionHandler
 
         await _jobLogger.LogAsync(userId, Text.T("GvgDone"));
     }
+
+    private static bool LooksLikeStaleGvgInfo(GuildGvgInfo? info) =>
+        info is { IsOpen: true }
+        && (info.CanGetCastleRewardInfoList == null || info.CanGetCastleRewardInfoList.Count == 0)
+        && (info.GotCastleRewardInfoList == null || info.GotCastleRewardInfoList.Count == 0)
+        && info.CastleCountLarge == 0
+        && info.CastleCountMedium == 0
+        && info.CastleCountSmall == 0;
 
     private static string FormatGvgInfo(GuildGvgInfo? info)
     {

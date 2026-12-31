@@ -90,17 +90,33 @@ public partial class GameActionService
         if (context.AccountInfo.IsLoggedIn)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            try
+            var refreshedViaRelogin = false;
+            if (context.TimeManager.IsInitialized
+                && context.LastLoginServerDay != context.TimeManager.GetServerGameDay())
             {
-                await context.NetworkManager.SendRequest<GetUserDataRequest, GetUserDataResponse>(new GetUserDataRequest());
+                using var scope = _serviceProvider.CreateScope();
+                var accountService = scope.ServiceProvider.GetRequiredService<AccountService>();
+                var loginResp = await accountService.EnsureFreshSessionForCurrentDayAsync(
+                    userId,
+                    forceRelogin: false,
+                    cancellationToken: cancellationToken);
+                refreshedViaRelogin = loginResp is { Success: true };
             }
-            catch (OperationCanceledException)
+
+            if (!refreshedViaRelogin)
             {
-                throw;
-            }
-            catch (Exception ex)
-            {
-                _logger.LogWarning(ex, "Failed to refresh user data before daily actions for user {UserId}", userId);
+                try
+                {
+                    await context.NetworkManager.SendRequest<GetUserDataRequest, GetUserDataResponse>(new GetUserDataRequest());
+                }
+                catch (OperationCanceledException)
+                {
+                    throw;
+                }
+                catch (Exception ex)
+                {
+                    _logger.LogWarning(ex, "Failed to refresh user data before daily actions for user {UserId}", userId);
+                }
             }
         }
 

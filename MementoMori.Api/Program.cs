@@ -104,7 +104,8 @@ builder.Services.AddCors(options =>
 });
 
 // Add HttpClient
-builder.Services.AddHttpClient();
+builder.Services.AddHttpClient(string.Empty)
+    .ConfigurePrimaryHttpMessageHandler(() => MementoMori.Api.Infrastructure.HappyEyeballsHttp.CreateHandler());
 
 // Register Hosted Services (Special Case)
 builder.Services.AddHostedService(sp => sp.GetRequiredService<MementoMori.Api.Services.MasterDataService>());

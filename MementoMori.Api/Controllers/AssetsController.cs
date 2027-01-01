@@ -1,4 +1,5 @@
 using System.Text.RegularExpressions;
+using MementoMori.Api.Infrastructure;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.StaticFiles;
 
@@ -19,7 +20,7 @@ public partial class AssetsController : ControllerBase
         ["local"] = "https://list.moonheart.dev/d/public/mmtm/AddressableLocalAssets",
     };
 
-    private static readonly HttpClient Http = new() {Timeout = TimeSpan.FromSeconds(30)};
+    private static readonly HttpClient Http = new(HappyEyeballsHttp.CreateHandler()) {Timeout = TimeSpan.FromSeconds(30)};
     private static readonly FileExtensionContentTypeProvider ContentTypes = new();
 
     // 只允许普通的资源路径, 防止 ../ 之类跑出缓存目录
@@ -34,11 +35,25 @@ public partial class AssetsController : ControllerBase
         var file = Path.GetFullPath(Path.Combine(CacheDir, source, path));
         if (!System.IO.File.Exists(file))
         {
-            using var resp = await Http.GetAsync($"{upstream}/{path}", ct);
-            if (!resp.IsSuccessStatusCode) return StatusCode((int) resp.StatusCode);
+            byte[] bytes;
+            try
+            {
+                using var resp = await Http.GetAsync($"{upstream}/{path}", ct);
+                if (!resp.IsSuccessStatusCode) return StatusCode((int) resp.StatusCode);
+                bytes = await resp.Content.ReadAsByteArrayAsync(ct);
+            }
+            catch (TaskCanceledException) when (!ct.IsCancellationRequested)
+            {
+                return StatusCode(StatusCodes.Status504GatewayTimeout);
+            }
+            catch (HttpRequestException)
+            {
+                return StatusCode(StatusCodes.Status502BadGateway);
+            }
+
             Directory.CreateDirectory(Path.GetDirectoryName(file)!);
             var tmp = $"{file}.{Guid.NewGuid():N}.tmp";
-            await System.IO.File.WriteAllBytesAsync(tmp, await resp.Content.ReadAsByteArrayAsync(ct), ct);
+            await System.IO.File.WriteAllBytesAsync(tmp, bytes, ct);
             System.IO.File.Move(tmp, file, true);
         }
 

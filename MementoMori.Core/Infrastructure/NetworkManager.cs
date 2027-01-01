@@ -114,7 +114,7 @@ public partial class NetworkManager : IDisposable
         };
 
         // 创建 Unity HTTP 客户端（用于某些特殊请求）
-        _unityHttpClient = new HttpClient
+        _unityHttpClient = new HttpClient(HappyEyeballsHttp.CreateHandler())
         {
             Timeout = TimeSpan.FromSeconds(30)
         };

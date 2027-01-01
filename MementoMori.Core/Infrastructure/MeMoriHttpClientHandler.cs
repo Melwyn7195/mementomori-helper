@@ -116,6 +116,7 @@ public class MeMoriHttpClientHandler : DelegatingHandler
 
     private static SocketsHttpHandler CreateInnerHandler() => new()
     {
+        ConnectCallback = HappyEyeballsHttp.ConnectAsync,
         UseCookies = false,
         PooledConnectionIdleTimeout = TimeSpan.FromSeconds(20),
         PooledConnectionLifetime = TimeSpan.FromMinutes(2),

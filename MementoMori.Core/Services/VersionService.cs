@@ -78,8 +78,8 @@ public partial class VersionService
     {
         try
         {
-            using var httpClient = new HttpClient();
-            httpClient.Timeout = TimeSpan.FromSeconds(10);
+            using var handler = HappyEyeballsHttp.CreateHandler();
+            using var httpClient = new HttpClient(handler) { Timeout = TimeSpan.FromSeconds(10) };
             var html = await httpClient.GetStringAsync("https://mememori-game.com/apps/vars.js");
             var match = Regex.Match(html, @"/apps/mementomori_(?<version>\d+\.\d+\.\d+)\.apk");
             

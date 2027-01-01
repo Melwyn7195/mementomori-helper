@@ -1,4 +1,5 @@
 using System.Security.Cryptography;
+using MementoMori.Api.Infrastructure;
 using MementoMori.Ortega.Share;
 using MementoMori.Ortega.Share.Master;
 using MessagePack;
@@ -27,9 +28,9 @@ public partial class MasterDataService : BackgroundService
     [AutoConstructorInitializer]
     private void Initialize()
     {
-        _unityHttpClient = new HttpClient
+        _unityHttpClient = new HttpClient(HappyEyeballsHttp.CreateHandler())
         {
-            Timeout = TimeSpan.FromSeconds(30)
+            Timeout = TimeSpan.FromSeconds(60)
         };
         _unityHttpClient.DefaultRequestHeaders.Add("User-Agent", "UnityPlayer/2021.3.10f1 (UnityWebRequest/1.0, libcurl/7.80.0-DEV)");
         _unityHttpClient.DefaultRequestHeaders.Add("X-Unity-Version", "2021.3.10f1");
@@ -115,7 +116,7 @@ public partial class MasterDataService : BackgroundService
 
                 // 下载 master-catalog
                 var catalogUrl = string.Format(_versionService.MasterUriFormat!, _versionService.MasterVersion, "master-catalog");
-                var catalogBytes = await _unityHttpClient.GetByteArrayAsync(catalogUrl, ct);
+                var catalogBytes = await DownloadBytesWithRetryAsync(catalogUrl, ct);
                 var catalog = MessagePackSerializer.Deserialize<MasterBookCatalog>(catalogBytes);
 
                 int updatedCount = 0;
@@ -153,7 +154,7 @@ public partial class MasterDataService : BackgroundService
                     // 下载更新
                     _logger.LogDebug("Downloading {Name}...", name);
                     var mbUrl = string.Format(_versionService.MasterUriFormat!, _versionService.MasterVersion, name);
-                    var mbBytes = await _unityHttpClient.GetByteArrayAsync(mbUrl, ct);
+                    var mbBytes = await DownloadBytesWithRetryAsync(mbUrl, ct);
 
                     var tmpFile = $"{localFile}.{Guid.NewGuid():N}.tmp";
                     try
@@ -207,6 +208,28 @@ public partial class MasterDataService : BackgroundService
             _syncLock.Release();
         }
     }
+
+    private async Task<byte[]> DownloadBytesWithRetryAsync(string url, CancellationToken ct, int maxAttempts = 3)
+    {
+        for (var attempt = 1; ; attempt++)
+        {
+            try
+            {
+                return await _unityHttpClient.GetByteArrayAsync(url, ct);
+            }
+            catch (Exception ex) when (attempt < maxAttempts && IsTransientDownloadException(ex, ct))
+            {
+                var delay = TimeSpan.FromSeconds(Math.Pow(2, attempt - 1));
+                _logger.LogWarning(ex,
+                    "Transient error downloading {Url} (attempt {Attempt}/{MaxAttempts}), retrying in {DelaySeconds}s...",
+                    url, attempt, maxAttempts, delay.TotalSeconds);
+                await Task.Delay(delay, ct);
+            }
+        }
+    }
+
+    private static bool IsTransientDownloadException(Exception ex, CancellationToken ct) =>
+        ex is HttpRequestException || (ex is TaskCanceledException && !ct.IsCancellationRequested);
 
     private static bool HasLoadedCoreMasters() =>
         (Masters.CharacterTable.GetArray()?.Length ?? 0) > 0 &&
